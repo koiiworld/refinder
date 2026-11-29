@@ -88,7 +88,7 @@
         <label><input type="checkbox" id="preMute"> 소리 끄기</label>
       </div>
       <p class="hint" id="preHint" hidden>체크한 대로 처리한 영상이 저장돼요. 자막 자리는 AI가 찾아요.</p>
-      <p class="err" id="aiOff" hidden>이 주소에는 AI 키가 아직 없어서 자막 자리를 자동으로 찾지 못해요. Render의 link-downloader → Environment에 GOOGLE_AI_TEXT_API_KEY를 넣으면 자동으로 돼요.</p>
+      <p class="err" id="aiOff" hidden>이 주소에는 Claude 키가 아직 없어서 자막 자리를 자동으로 찾지 못해요. Render의 link-downloader → Environment에 ANTHROPIC_API_KEY를 넣으면 자동으로 돼요.</p>
       <label class="opt"><input type="checkbox" id="auto" checked> 다 받으면 바로 저장</label>
       <p class="sites" style="color:var(--ink)">영상을 받으면 아래에 편집 화면이 열려요: 앞뒤 자르기(타임라인) · 배속 0.5~4배</p>
       <p class="sites">인스타 릴스 · 유튜브 · 틱톡 · 샤오홍슈는 링크 그대로, 테무 · 알리 · 타오바오 같은 쇼핑몰은 상품 페이지 안의 영상을 찾아서 받아요. 공유할 때 같이 복사되는 글자가 섞여 있어도 괜찮아요.</p>
@@ -202,7 +202,7 @@ async function autoEdit(j) {
   const pre = j.pre;
   let boxes = [], why = "";
   if (pre.subs) {
-    j.note = "AI가 자막 자리를 찾는 중… (보통 몇 초, 길면 1분쯤 걸려요)"; render();
+    j.note = "AI가 자막 자리를 찾는 중… (보통 10~20초 걸려요)"; render();
     try { boxes = (await call(`/api/jobs/${j.id}/subs`, {})).boxes; if (!boxes.length) why = "AI가 자막을 찾지 못했어요."; }
     catch (e) { why = e.message; }
   }
@@ -278,7 +278,8 @@ function paint() {
   $("subsHint").hidden = !on; $("subsHint").textContent = ed.subsMsg; $("subsTools").hidden = !on || ed.finding;
   els.forEach((bx, i) => {
     const b = ed.boxes[i];
-    bx.hidden = !on || !b;
+    // 시간대가 정해진 상자는 그 시간에만 보임
+    bx.hidden = !on || !b || (b.from != null && (vid.currentTime < b.from || vid.currentTime > b.to));
     if (b) { bx.style.left = `${b.x * 100}%`; bx.style.top = `${b.y * 100}%`; bx.style.width = `${b.w * 100}%`; bx.style.height = `${b.h * 100}%`; }
   });
   $("playBtn").textContent = vid.paused ? "재생" : "멈춤";
@@ -303,16 +304,16 @@ $("optMute").onchange = paint;
 $("optSubs").onchange = async () => {
   const job = ed.job;
   if (!$("optSubs").checked || ed.boxes.length || ed.finding) return paint();
-  ed.finding = true; ed.subsMsg = "AI가 자막 자리를 찾는 중… (보통 몇 초, 길면 1분쯤 걸려요)"; paint();
+  ed.finding = true; ed.subsMsg = "AI가 자막 자리를 찾는 중… (보통 10~20초 걸려요)"; paint();
   let boxes = null, why = "";
   try { boxes = (await call(`/api/jobs/${job.id}/subs`, {})).boxes; } catch (e) { why = e.message; }
   if (ed.job !== job) return;
   ed.finding = false;
-  if (boxes?.length) { ed.boxes = boxes; ed.subsMsg = `AI가 자막 자리 ${boxes.length}곳을 찾았어요. 어긋나 있으면 상자를 맞춰 주세요. ${HOW}`; }
+  if (boxes?.length) { ed.boxes = boxes; ed.subsMsg = `AI가 자막 자리 ${boxes.length}곳을 찾았어요. 장면마다 자리가 다르면 그 시간에만 상자가 보여요(재생하거나 타임라인을 눌러 확인). 어긋나 있으면 상자를 맞춰 주세요. ${HOW}`; }
   else { ed.boxes = [{ ...DEFAULT_BOX }]; ed.subsMsg = `${why || "AI가 자막을 찾지 못했어요. 자막이 있다면 노란 상자를 직접 맞춰 주세요."} ${HOW}`; }
   paint();
 };
-$("boxAdd").onclick = () => { if (ed.boxes.length < 3) ed.boxes.push({ x: 0.1, y: 0.1 + 0.2 * ed.boxes.length, w: 0.8, h: 0.12 }); paint(); };
+$("boxAdd").onclick = () => { if (ed.boxes.length < 60) ed.boxes.push({ x: 0.1, y: 0.1 + 0.2 * ed.boxes.length, w: 0.8, h: 0.12 }); paint(); };
 $("boxDel").onclick = () => { ed.boxes.pop(); paint(); };
 window.addEventListener("resize", fitStage);
 
@@ -340,7 +341,7 @@ for (const [h, set, get] of [[$("hS"), setStart, () => ed.start], [$("hE"), setE
     e.preventDefault();
   };
 }
-for (let i = 0; i < 3; i++) {
+for (let i = 0; i < 60; i++) {
   const bx = document.createElement("div"); bx.className = "subbox"; bx.hidden = true; bx.setAttribute("aria-label", `지울 자막 자리 ${i + 1}`);
   const grip = document.createElement("i"); bx.append(grip); $("stage").append(bx);
   drag(bx, $("stage"), (x, y, st) => { const b = ed.boxes[i]; b.x = clamp(x - st.dx, 0, 1 - b.w); b.y = clamp(y - st.dy, 0, 1 - b.h); paint(); },

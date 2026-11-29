@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { assertPublicUrl, pageVideos } from "./lib/page-video.mjs";
 import { askMac, claim, finish, relayOn } from "./lib/relay.mjs";
+import { MAX_BOXES, PER_SHEET, findSubtitleBoxes, frameTimes, gridFor } from "./lib/subs.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3200;
@@ -170,59 +171,39 @@ async function afterReady(job) {
   job.strip = r.code === 0 && fs.existsSync(path.join(job.dir, "strip.jpg"));
 }
 
-/** 화면에 입혀진 자막 자리를 AI(무료 Gemini)가 찾음: 장면 사진 4장 → 상자 최대 3개 (0~1 비율) */
+/** 화면에 입혀진 자막 자리를 Claude가 찾음: 장면 12~36장을 격자 사진으로 붙여 한 번만 물어봄 → 상자 목록(0~1 비율, 가끔 나오는 자리는 from~to 초) */
 async function detectSubs(job) {
-  const key = process.env.GOOGLE_AI_TEXT_API_KEY?.trim();
-  if (!key) throw Object.assign(new Error("AI가 연결되지 않아 자막 자리를 자동으로 찾지 못해요. 노란 상자를 직접 맞춰 주세요."), { status: 503 });
-  const d = job.duration && job.duration > 2 ? job.duration : 4;
-  const parts = [];
-  for (const [i, f] of [0.15, 0.4, 0.65, 0.88].entries()) {
-    const out = `sub${i}.jpg`;
-    const r = await run(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-ss", (d * f).toFixed(2), "-i", job.file, "-frames:v", "1", "-vf", "scale=512:-2", "-q:v", "4", out], job.dir, 30_000);
-    const file = path.join(job.dir, out);
-    if (r.code === 0 && fs.existsSync(file)) parts.push({ inline_data: { mime_type: "image/jpeg", data: fs.readFileSync(file).toString("base64") } });
-    fs.rmSync(file, { force: true });
-  }
-  if (!parts.length) throw new Error("영상에서 장면 사진을 뽑지 못했어요.");
-  const prompt = `첨부한 이미지는 같은 영상의 서로 다른 시점 프레임 ${parts.length}장입니다.
-영상 위에 덧입혀진 자막·글자 영역(사람이 말하는 내용, 설명 문구, 큰 제목 글자)을 찾으세요.
-- 여러 프레임에서 자막이 나오는 영역을 모두 덮도록, 영역마다 하나의 상자로 합치세요 (최대 3개).
-- 제품 자체에 인쇄된 글자, 간판, 화면 속 실제 물체의 글자는 자막이 아니므로 제외.
-- 좌표는 0~1000 비율의 [ymin, xmin, ymax, xmax] (box_2d). 자막이 위아래로 조금씩 움직이면 여유 있게.
-- 자막이 없으면 found: false
-형식: {"found": true, "boxes": [{"box_2d": [800, 50, 900, 950], "what": "아래쪽 말자막"}]}`;
-  const base = process.env.GOOGLE_AI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com";
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash";
-  const res = await fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: "당신은 영상 프레임에서 '화면에 입혀진 자막 글자'의 위치를 찾는 도우미입니다. 반드시 JSON 객체 하나만 출력합니다." }] },
-      contents: [{ role: "user", parts: [...parts, { text: prompt }] }],
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2000 },
-    }),
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!res.ok) throw new Error(res.status === 429 ? "AI 무료 사용량을 넘었어요. 잠시 뒤 다시 하거나 상자를 직접 맞춰 주세요." : `AI가 응답하지 않았어요 (HTTP ${res.status}). 상자를 직접 맞춰 주세요.`);
-  const text = ((await res.json()).candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-  let raw;
+  if (!process.env.ANTHROPIC_API_KEY?.trim()) throw Object.assign(new Error("AI(Claude)가 연결되지 않아 자막 자리를 자동으로 찾지 못해요. 노란 상자를 직접 맞춰 주세요."), { status: 503 });
+  const dur = job.duration && job.duration > 1 ? job.duration : 4;
+  const times = frameTimes(dur);
+  const { cols, rows } = gridFor(job.width, job.height);
+  const dir = path.join(job.dir, "subs");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
   try {
-    raw = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] ?? "{}");
-  } catch {
-    throw new Error("AI 답을 읽지 못했어요. 상자를 직접 맞춰 주세요.");
+    // 격자 한 칸 너비: 격자 한 장의 긴 변이 1568 픽셀을 넘지 않게 (넘으면 AI 쪽에서 줄여 보면서 좌표가 어긋남)
+    const cell = cols === 4 ? 288 : 480;
+    for (const [i, t] of times.entries()) {
+      const r = await run(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(t), "-i", job.file, "-frames:v", "1", "-vf", `scale=${cell}:-2`, "-q:v", "4", `f${String(i).padStart(2, "0")}.jpg`], dir, 30_000);
+      // 끝부분 등에서 못 뽑힌 칸은 앞 장면으로 채움 (격자 칸 수를 맞추기 위해)
+      const f = path.join(dir, `f${String(i).padStart(2, "0")}.jpg`);
+      if ((r.code !== 0 || !fs.existsSync(f)) && i > 0) fs.copyFileSync(path.join(dir, `f${String(i - 1).padStart(2, "0")}.jpg`), f);
+      if (!fs.existsSync(f)) throw new Error("영상에서 장면 사진을 뽑지 못했어요.");
+    }
+    const sheets = [];
+    for (let n = 0; n * PER_SHEET < times.length; n++) {
+      const r = await run(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-start_number", String(n * PER_SHEET), "-i", "f%02d.jpg", "-frames:v", "1", "-vf", `tile=${cols}x${rows}`, "-q:v", "4", `sheet${n}.jpg`], dir, 30_000);
+      if (r.code !== 0) throw new Error("장면 사진을 붙이지 못했어요.");
+      sheets.push(fs.readFileSync(path.join(dir, `sheet${n}.jpg`)).toString("base64"));
+    }
+    const size = await probe(path.join(dir, "sheet0.jpg"));
+    if (!size.width || !size.height) throw new Error("장면 사진 크기를 읽지 못했어요.");
+    const out = await findSubtitleBoxes(sheets, cols, rows, times, dur, size.width, size.height);
+    console.log(`자막 찾기: 장면 ${times.length}장 · 상자 ${out.boxes.length}개 · ${out.usage.model} 입력 ${out.usage.input} / 출력 ${out.usage.output} 토큰`);
+    return out.boxes;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  if (raw.found === false) return [];
-  return (raw.boxes ?? [])
-    .map((b) => b.box_2d ?? [])
-    .filter((b) => b.length === 4 && b.every((n) => Number.isFinite(Number(n))))
-    .map(([y1, x1, y2, x2]) => {
-      const pad = 12; // 조금 여유를 둠
-      const x = Math.max(0, Math.min(x1, x2) - pad) / 1000, y = Math.max(0, Math.min(y1, y2) - pad) / 1000;
-      const X = Math.min(1000, Math.max(x1, x2) + pad) / 1000, Y = Math.min(1000, Math.max(y1, y2) + pad) / 1000;
-      return { x, y, w: X - x, h: Y - y };
-    })
-    .filter((b) => b.w > 0.02 && b.h > 0.01 && b.w * b.h < 0.6)
-    .slice(0, 3);
 }
 
 /** 편집본 만들기: 앞뒤 자르기 · 배속 · 소리 끄기 · 자막 자리 지우기 */
@@ -237,7 +218,10 @@ async function edit(job) {
     const W = meta.width, H = meta.height;
     const x = Math.max(1, Math.round(b.x * W)), y = Math.max(1, Math.round(b.y * H));
     const w = Math.max(4, Math.min(W - x - 1, Math.round(b.w * W))), h = Math.max(4, Math.min(H - y - 1, Math.round(b.h * H)));
-    vf.push(`delogo=x=${x}:y=${y}:w=${w}:h=${h}`);
+    // 가끔 나오는 자리는 그 시간대에만 지움 (잘라 낸 앞부분만큼 시각을 당김)
+    const from = b.from == null ? null : Math.max(0, b.from - opts.start), to = b.to == null ? null : b.to - opts.start;
+    if (to != null && to <= 0) continue;
+    vf.push(`delogo=x=${x}:y=${y}:w=${w}:h=${h}` + (from == null ? "" : `:enable='between(t,${from.toFixed(2)},${to.toFixed(2)})'`));
   }
   if (opts.speed !== 1) vf.push(`setpts=PTS/${opts.speed}`);
   const trimmed = opts.start > 0 || opts.end != null;
@@ -351,7 +335,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       return res.end(fs.readFileSync(path.join(ROOT, "public", "index.html")));
     }
-    if (p === "/api/me") return json(res, 200, { needPassword: !!PASSWORD, ok: authed(req), ai: !!process.env.GOOGLE_AI_TEXT_API_KEY?.trim(), mac: ASK_MAC });
+    if (p === "/api/me") return json(res, 200, { needPassword: !!PASSWORD, ok: authed(req), ai: !!process.env.ANTHROPIC_API_KEY?.trim(), mac: ASK_MAC });
     if (req.method === "POST" && p === "/api/login") {
       const b = await readBody(req);
       const a = Buffer.from(String(b.password ?? "")), c = Buffer.from(PASSWORD);
@@ -459,8 +443,11 @@ const server = http.createServer(async (req, res) => {
       const end = b.end == null || !dur || Number(b.end) >= dur - 0.05 ? null : num(b.end, start + 0.2, dur, null);
       const boxes = (Array.isArray(b.boxes) ? b.boxes : [])
         .filter((x) => x && typeof x === "object")
-        .slice(0, 3)
-        .map((x) => ({ x: num(x.x, 0, 0.98, 0), y: num(x.y, 0, 0.98, 0.7), w: num(x.w, 0.02, 1, 1), h: num(x.h, 0.02, 1, 0.15) }));
+        .slice(0, MAX_BOXES)
+        .map((x) => ({
+          x: num(x.x, 0, 0.98, 0), y: num(x.y, 0, 0.98, 0.7), w: num(x.w, 0.02, 1, 1), h: num(x.h, 0.02, 1, 0.15),
+          ...(Number.isFinite(Number(x.from)) && Number.isFinite(Number(x.to)) && Number(x.to) > Number(x.from) ? { from: num(x.from, 0, 1e6, 0), to: num(x.to, 0, 1e6, 0) } : {}),
+        }));
       const opts = { start, end, speed: num(b.speed, 0.5, 4, 1), mute: b.mute === true, boxes };
       const id = crypto.randomBytes(12).toString("hex");
       const e = { id, kind: "edit", url: job.url, status: "queued", message: "대기 중", title: `${job.title} (편집)`, file: null, size: null, dir: path.join(os.tmpdir(), `linkdl-${id}`), at: Date.now(), edit: { src: job.file, opts, meta: { width: job.width, height: job.height, hasAudio: job.hasAudio } } };

@@ -40,8 +40,8 @@ services:
         value: "1"
       - key: SITE_PASSWORD
         sync: false
-      # 자막 자리 자동 찾기용 무료 Gemini 키 (없으면 상자를 직접 맞추는 방식으로 동작)
-      - key: GOOGLE_AI_TEXT_API_KEY
+      # 자막 자리 자동 찾기용 Claude 키 (없으면 상자를 직접 맞추는 방식으로 동작 · 영상 하나에 약 $0.05)
+      - key: ANTHROPIC_API_KEY
         sync: false
       # 맥이 대신 받기용: 기존 앱과 같은 DATABASE_URL (없으면 대신 받기 없이 동작)
       - key: DATABASE_URL
