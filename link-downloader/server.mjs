@@ -283,6 +283,22 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
+/** 짧은 주소가 가리키는 곳(한 번 이동)을 알아냄. 못 알아내면 원래 주소 그대로 */
+async function resolveShort(link) {
+  try {
+    await assertPublicUrl(link);
+    const res = await fetch(link, { method: "GET", redirect: "manual", headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36" }, signal: AbortSignal.timeout(15_000) });
+    const loc = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && loc) {
+      const to = new URL(loc, link);
+      if (/(^|\.)(xiaohongshu|rednote)\.com$/i.test(to.hostname) && !/\/login/i.test(to.pathname)) return to;
+    }
+  } catch {
+    /* 아래로 */
+  }
+  return link;
+}
+
 const token = () => crypto.createHmac("sha256", PASSWORD).update("link-downloader").digest("hex");
 const authed = (req) => !PASSWORD || (req.headers.cookie ?? "").split(/;\s*/).includes(`ld=${token()}`);
 const json = (res, status, data) => {
@@ -329,7 +345,8 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url ?? "/", "http://x");
   const p = u.pathname;
   try {
-    if (p === "/api/health") return json(res, 200, { ok: true });
+    // version: 지금 돌고 있는 배포의 커밋 앞 7자리 ("업데이트 됐나?" 확인용)
+    if (p === "/api/health") return json(res, 200, { ok: true, version: (process.env.RENDER_GIT_COMMIT || "local").slice(0, 7) });
     if (LOCKED) return json(res, 503, { error: "SITE_PASSWORD 가 설정되지 않아 잠겨 있어요." });
     if (req.method === "GET" && (p === "/" || p === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -389,6 +406,8 @@ const server = http.createServer(async (req, res) => {
       try {
         // 공유 글자에 섞인 링크만 골라냄 (샤오홍슈·타오바오 공유 문구)
         link = new URL(/https?:\/\/[^\s"'<>]+/.exec(String(b.url ?? ""))?.[0] ?? "");
+        // 샤오홍슈 짧은 주소(xhslink.com)는 그대로 넣으면 로그인 화면으로 끌려감 → 가리키는 진짜 글 주소로 먼저 풂
+        if (/(^|\.)xhslink\.com$/i.test(link.hostname)) link = await resolveShort(link);
         // 샤오홍슈 해외 주소(rednote.com)는 로그인 화면으로 넘어감 → 같은 글의 xiaohongshu.com 주소로 바꿔서 받음
         if (/(^|\.)rednote\.com$/i.test(link.hostname)) link.hostname = "www.xiaohongshu.com";
         await assertPublicUrl(link);
