@@ -62,7 +62,8 @@ async function download(job) {
   fs.mkdirSync(job.dir, { recursive: true });
   const base = [
     "--no-playlist", "--no-warnings", "--no-progress", "-j", "--no-simulate", "--retries", "2", "--extractor-retries", "1", "--socket-timeout", "20",
-    "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+    // 화질: 짧은 변 기준 1080까지 (세로 영상도 같은 기준), mp4 먼저. 크기를 알 수 없는 초대형 원본 파일은 뒤로 밀림
+    "-S", "res:1080,ext:mp4:m4a",
     "--merge-output-format", "mp4", "--ffmpeg-location", ffmpegPath(), "--max-filesize", MAX_SIZE, "-o", "src.%(ext)s",
   ];
   let r = await run(ytdlpPath(), [...base, job.url], job.dir);
@@ -338,6 +339,8 @@ const server = http.createServer(async (req, res) => {
       try {
         // 공유 글자에 섞인 링크만 골라냄 (샤오홍슈·타오바오 공유 문구)
         link = new URL(/https?:\/\/[^\s"'<>]+/.exec(String(b.url ?? ""))?.[0] ?? "");
+        // 샤오홍슈 해외 주소(rednote.com)는 로그인 화면으로 넘어감 → 같은 글의 xiaohongshu.com 주소로 바꿔서 받음
+        if (/(^|\.)rednote\.com$/i.test(link.hostname)) link.hostname = "www.xiaohongshu.com";
         await assertPublicUrl(link);
       } catch (e) {
         return json(res, 400, { error: e.code === "ERR_INVALID_URL" ? "https:// 로 시작하는 링크를 넣어 주세요." : e.message });

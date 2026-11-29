@@ -362,6 +362,15 @@ $("edSave").onclick = async () => {
 };
 
 $("preSubs").onchange = $("preMute").onchange = () => { $("preHint").hidden = !($("preSubs").checked || $("preMute").checked); };
+// 공유할 때 같이 복사되는 글자(제목·코드)는 버리고 링크만 칸에 넣음 — 받기는 버튼을 눌러야 시작
+$("url").onpaste = (e) => {
+  const links = ((e.clipboardData || window.clipboardData).getData("text").match(/https?:\/\/[^\s"'<>]+/g) || []);
+  if (!links.length) return;
+  e.preventDefault();
+  const el = $("url"), cur = el.value.trim();
+  el.value = [cur, ...links].filter(Boolean).join(" ");
+  show($("err"), "");
+};
 $("form").onsubmit = (e) => { e.preventDefault(); add($("url").value); };
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
