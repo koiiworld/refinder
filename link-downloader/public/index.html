@@ -88,7 +88,6 @@
       <h2 id="edTitle"></h2>
       <div class="stage" id="stage">
         <video id="vid" playsinline preload="metadata"></video>
-        <div class="subbox" id="subbox" hidden aria-label="지울 자막 자리"><i></i></div>
       </div>
       <div class="play"><button type="button" class="ghost" id="playBtn">재생</button><span id="clock"></span></div>
       <div class="track" id="track">
@@ -102,7 +101,8 @@
         <label><input type="checkbox" id="optSubs"> 자막 없애기</label>
         <label><input type="checkbox" id="optMute"> 소리 끄기</label>
       </div>
-      <p class="hint" id="subsHint" hidden>영상 위 노란 상자를 자막 자리에 맞춰 주세요. 상자를 끌면 옮겨지고, 오른쪽 아래 동그라미를 끌면 크기가 바뀌어요. 상자 안은 주변 화면으로 메워져요.</p>
+      <p class="hint" id="subsHint" hidden></p>
+      <p class="hint" id="subsTools" hidden><button type="button" class="ghost" id="boxAdd" style="padding:6px 10px">상자 추가</button> <button type="button" class="ghost" id="boxDel" style="padding:6px 10px">마지막 상자 빼기</button></p>
       <div class="speeds" id="speeds"><span>배속</span></div>
       <p class="err" id="edErr" hidden></p>
       <div class="actions"><button type="button" id="edSave">편집해서 저장</button><button type="button" class="ghost" id="edClose">닫기</button></div>
@@ -182,7 +182,9 @@ async function add(text) {
 
 // ───── 편집: 앞뒤 자르기(타임라인) · 배속 · 소리 끄기 · 자막 자리 지우기 ─────
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-const ed = { job: null, dur: 0, start: 0, end: 0, speed: 1, box: { x: 0.05, y: 0.72, w: 0.9, h: 0.14 } };
+const ed = { job: null, dur: 0, start: 0, end: 0, speed: 1, boxes: [], subsMsg: "", finding: false };
+const DEFAULT_BOX = { x: 0.05, y: 0.72, w: 0.9, h: 0.14 };
+const HOW = "상자 안은 주변 화면으로 메워져요. 상자를 끌면 옮겨지고, 오른쪽 아래 동그라미를 끌면 크기가 바뀌어요.";
 const vid = $("vid");
 const tm = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -210,13 +212,18 @@ function paint() {
   $("clock").textContent = `${tm(vid.currentTime || 0)} / ${tm(d)}`;
   for (const b of $("speeds").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.sp) === ed.speed));
   vid.playbackRate = ed.speed; vid.muted = $("optMute").checked;
-  const on = $("optSubs").checked, bx = $("subbox");
-  bx.hidden = !on; $("subsHint").hidden = !on;
-  bx.style.left = `${ed.box.x * 100}%`; bx.style.top = `${ed.box.y * 100}%`; bx.style.width = `${ed.box.w * 100}%`; bx.style.height = `${ed.box.h * 100}%`;
+  const on = $("optSubs").checked, els = [...$("stage").querySelectorAll(".subbox")];
+  $("subsHint").hidden = !on; $("subsHint").textContent = ed.subsMsg; $("subsTools").hidden = !on || ed.finding;
+  els.forEach((bx, i) => {
+    const b = ed.boxes[i];
+    bx.hidden = !on || !b;
+    if (b) { bx.style.left = `${b.x * 100}%`; bx.style.top = `${b.y * 100}%`; bx.style.width = `${b.w * 100}%`; bx.style.height = `${b.h * 100}%`; }
+  });
   $("playBtn").textContent = vid.paused ? "재생" : "멈춤";
 }
 function openEditor(j) {
   ed.job = j; ed.dur = j.duration || 0; ed.start = 0; ed.end = ed.dur; ed.speed = 1;
+  ed.boxes = []; ed.subsMsg = ""; ed.finding = false;
   $("optSubs").checked = false; $("optMute").checked = false; show($("edErr"), "");
   $("edTitle").textContent = j.title; $("editor").hidden = false;
   $("track").style.backgroundImage = j.strip ? `url(/api/jobs/${j.id}/strip)` : "";
@@ -229,7 +236,22 @@ vid.onplay = vid.onpause = paint;
 function toggle() { if (vid.paused) { if (vid.currentTime < ed.start || vid.currentTime >= ed.end - 0.05) vid.currentTime = ed.start; vid.play(); } else vid.pause(); }
 $("playBtn").onclick = toggle;
 vid.onclick = toggle;
-$("optSubs").onchange = $("optMute").onchange = paint;
+$("optMute").onchange = paint;
+// 자막 없애기: 체크하면 AI가 자막 자리를 찾아 상자를 놓음 (못 찾으면 직접 맞추기)
+$("optSubs").onchange = async () => {
+  const job = ed.job;
+  if (!$("optSubs").checked || ed.boxes.length || ed.finding) return paint();
+  ed.finding = true; ed.subsMsg = "AI가 자막 자리를 찾는 중… (보통 몇 초, 길면 1분쯤 걸려요)"; paint();
+  let boxes = null, why = "";
+  try { boxes = (await call(`/api/jobs/${job.id}/subs`, {})).boxes; } catch (e) { why = e.message; }
+  if (ed.job !== job) return;
+  ed.finding = false;
+  if (boxes?.length) { ed.boxes = boxes; ed.subsMsg = `AI가 자막 자리 ${boxes.length}곳을 찾았어요. 어긋나 있으면 상자를 맞춰 주세요. ${HOW}`; }
+  else { ed.boxes = [{ ...DEFAULT_BOX }]; ed.subsMsg = `${why || "AI가 자막을 찾지 못했어요. 자막이 있다면 노란 상자를 직접 맞춰 주세요."} ${HOW}`; }
+  paint();
+};
+$("boxAdd").onclick = () => { if (ed.boxes.length < 3) ed.boxes.push({ x: 0.1, y: 0.1 + 0.2 * ed.boxes.length, w: 0.8, h: 0.12 }); paint(); };
+$("boxDel").onclick = () => { ed.boxes.pop(); paint(); };
 window.addEventListener("resize", fitStage);
 
 // 끌기 공통: 누른 채 움직이는 동안 fn(가로 비율, 세로 비율)
@@ -256,17 +278,22 @@ for (const [h, set, get] of [[$("hS"), setStart, () => ed.start], [$("hE"), setE
     e.preventDefault();
   };
 }
-drag($("subbox"), $("stage"), (x, y, st) => { ed.box.x = clamp(x - st.dx, 0, 1 - ed.box.w); ed.box.y = clamp(y - st.dy, 0, 1 - ed.box.h); paint(); },
-  (e, r) => ({ dx: (e.clientX - r.left) / r.width - ed.box.x, dy: (e.clientY - r.top) / r.height - ed.box.y }));
-drag($("subbox").firstElementChild, $("stage"), (x, y) => { ed.box.w = clamp(x - ed.box.x, 0.05, 1 - ed.box.x); ed.box.h = clamp(y - ed.box.y, 0.03, 1 - ed.box.y); paint(); });
+for (let i = 0; i < 3; i++) {
+  const bx = document.createElement("div"); bx.className = "subbox"; bx.hidden = true; bx.setAttribute("aria-label", `지울 자막 자리 ${i + 1}`);
+  const grip = document.createElement("i"); bx.append(grip); $("stage").append(bx);
+  drag(bx, $("stage"), (x, y, st) => { const b = ed.boxes[i]; b.x = clamp(x - st.dx, 0, 1 - b.w); b.y = clamp(y - st.dy, 0, 1 - b.h); paint(); },
+    (e, r) => ({ dx: (e.clientX - r.left) / r.width - ed.boxes[i].x, dy: (e.clientY - r.top) / r.height - ed.boxes[i].y }));
+  drag(grip, $("stage"), (x, y) => { const b = ed.boxes[i]; b.w = clamp(x - b.x, 0.05, 1 - b.x); b.h = clamp(y - b.y, 0.03, 1 - b.y); paint(); });
+}
 
 $("edClose").onclick = () => { vid.pause(); vid.removeAttribute("src"); vid.load(); $("editor").hidden = true; ed.job = null; };
 $("edSave").onclick = async () => {
-  const cut = ed.start > 0.05 || ed.end < ed.dur - 0.05, subs = $("optSubs").checked, mute = $("optMute").checked;
+  if (ed.finding) return show($("edErr"), "AI가 자막 자리를 찾는 중이에요. 잠시만 기다려 주세요.");
+  const cut = ed.start > 0.05 || ed.end < ed.dur - 0.05, subs = $("optSubs").checked && ed.boxes.length > 0, mute = $("optMute").checked;
   if (!cut && !subs && !mute && ed.speed === 1) return show($("edErr"), "바꾼 게 없어요. 그대로 받으려면 아래 목록의 '저장'을 눌러 주세요.");
   show($("edErr"), ""); $("edSave").disabled = true;
   try {
-    jobs.unshift(await call(`/api/jobs/${ed.job.id}/edit`, { start: ed.start, end: cut ? ed.end : null, speed: ed.speed, mute, box: subs ? ed.box : null }));
+    jobs.unshift(await call(`/api/jobs/${ed.job.id}/edit`, { start: ed.start, end: cut ? ed.end : null, speed: ed.speed, mute, boxes: subs ? ed.boxes : [] }));
     render(); if (!timer) timer = setInterval(poll, 2000);
     $("list").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (e) { show($("edErr"), e.message); }

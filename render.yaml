@@ -40,6 +40,9 @@ services:
         value: "1"
       - key: SITE_PASSWORD
         sync: false
+      # 자막 자리 자동 찾기용 무료 Gemini 키 (없으면 상자를 직접 맞추는 방식으로 동작)
+      - key: GOOGLE_AI_TEXT_API_KEY
+        sync: false
 # 키(APP_PASSWORD, DATABASE_URL, AI·네이버·유튜브·Higgsfield 키)는 저장소에 넣지 않습니다.
 # 배포 후 Render > 서비스 > Environment > "Add from .env" 에 한 번에 붙여 넣으세요.
 # 필요한 이름: APP_PASSWORD, DATABASE_URL(Supabase Session pooler), OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_AI_API_KEY,
