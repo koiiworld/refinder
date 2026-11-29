@@ -351,7 +351,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       return res.end(fs.readFileSync(path.join(ROOT, "public", "index.html")));
     }
-    if (p === "/api/me") return json(res, 200, { needPassword: !!PASSWORD, ok: authed(req) });
+    if (p === "/api/me") return json(res, 200, { needPassword: !!PASSWORD, ok: authed(req), ai: !!process.env.GOOGLE_AI_TEXT_API_KEY?.trim(), mac: ASK_MAC });
     if (req.method === "POST" && p === "/api/login") {
       const b = await readBody(req);
       const a = Buffer.from(String(b.password ?? "")), c = Buffer.from(PASSWORD);
