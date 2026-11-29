@@ -30,6 +30,9 @@
   li .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   li .s { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
   li .s.bad { color:var(--bad); }
+  li button, li a.btn { padding:10px 12px; }
+  li button.del { color:var(--bad); }
+  @media (max-width:480px) { li { flex-wrap:wrap; } li .info { flex-basis:100%; } }
   .spin { display:inline-block; width:12px; height:12px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-1px; margin-right:6px; }
   @keyframes sp { to { transform:rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }
@@ -127,8 +130,8 @@ const saved = new Set();
 const opened = new Set();
 const mb = (n) => n == null ? "" : (n / 1048576).toFixed(1) + "MB";
 
-async function call(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
+async function call(path, body, method) {
+  const r = await fetch(path, method ? { method } : body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(d.error || "문제가 생겼어요."), { status: r.status });
   return d;
@@ -155,10 +158,23 @@ function render() {
     } else if (j.status === "error") {
       const b = document.createElement("button"); b.className = "ghost"; b.textContent = "다시"; b.onclick = () => add(j.url); li.append(b);
     }
+    if (j.status !== "running") {
+      const d = document.createElement("button"); d.className = "ghost del"; d.textContent = "삭제"; d.setAttribute("aria-label", `${j.title || j.url} 삭제`);
+      d.onclick = () => removeJob(j); li.append(d);
+    }
     list.append(li);
   }
 }
 
+// 삭제: 목록에서 빼고 서버에 있는 파일도 바로 지움 (이미 내 기기에 저장한 파일은 그대로)
+async function removeJob(j) {
+  try { await call(`/api/jobs/${j.id}`, null, "DELETE"); }
+  catch (e) { if (e.status !== 404) return show($("err"), e.message); } // 이미 지워진 건 목록에서만 뺌
+  show($("err"), "");
+  if (ed.job === j) $("edClose").click();
+  const i = jobs.indexOf(j); if (i >= 0) jobs.splice(i, 1);
+  render();
+}
 let timer = null;
 async function poll() {
   for (const j of jobs) {
@@ -347,10 +363,6 @@ $("edSave").onclick = async () => {
 
 $("preSubs").onchange = $("preMute").onchange = () => { $("preHint").hidden = !($("preSubs").checked || $("preMute").checked); };
 $("form").onsubmit = (e) => { e.preventDefault(); add($("url").value); };
-$("url").onpaste = (e) => {
-  const t = (e.clipboardData || window.clipboardData).getData("text");
-  if (/https?:\/\//.test(t) && !$("url").value) { e.preventDefault(); add(t); }
-};
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   try { await call("/api/login", { password: $("pw").value }); start(); }

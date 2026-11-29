@@ -353,6 +353,16 @@ const server = http.createServer(async (req, res) => {
     const m = /^\/api\/jobs\/([a-f0-9]{24})(\/file|\/strip|\/edit|\/subs)?$/.exec(p);
     const job = m && jobs.get(m[1]);
     if (!job) return json(res, 404, { error: "없거나 지워진 영상이에요. 링크를 다시 넣어 주세요." });
+    if (!m[2] && req.method === "DELETE") {
+      // 지우기: 서버에 있는 파일도 바로 지움 (받는 중·편집에 쓰이는 중이면 끝난 뒤에)
+      if (job.status === "running") return json(res, 409, { error: "처리 중인 영상은 끝난 뒤에 지울 수 있어요." });
+      if ([...jobs.values()].some((e) => e.edit?.src === job.file && job.file && (e.status === "running" || e.status === "queued"))) return json(res, 409, { error: "이 영상으로 편집본을 만드는 중이에요. 끝난 뒤에 지워 주세요." });
+      const qi = queue.indexOf(job);
+      if (qi >= 0) queue.splice(qi, 1);
+      fs.rmSync(job.dir, { recursive: true, force: true });
+      jobs.delete(job.id);
+      return json(res, 200, { ok: true });
+    }
     if (!m[2]) return json(res, 200, view(job));
     if (job.status !== "ready" || !job.file || !fs.existsSync(job.file)) return json(res, 404, { error: "파일이 아직 없거나 지워졌어요." });
     if (m[2] === "/strip") {
