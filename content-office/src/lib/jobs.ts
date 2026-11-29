@@ -72,7 +72,10 @@ export function ensureWorker() {
   setTimeout(dl, 45_000).unref?.();
   setInterval(dl, 5 * 60 * 1000).unref?.();
   // 💬 스레드 댓글 자동 답글 (검수 후, Render 에서만, 10분마다)
-  const rp = () => void import("./deals").then((m) => m.replyTick()).catch(() => {});
+  const rp = () => void import("./deals").then(async (m) => { await m.replyTick().catch(() => {}); await m.replyDraftReport().catch(() => {}); }).catch(() => {});
+  // 💬 텔레그램 '답글 …' 승인 명령 (2분마다)
+  const rc = () => void import("./deals").then((m) => m.replyCommandTick()).catch(() => {});
+  setInterval(rc, 2 * 60 * 1000).unref?.();
   setInterval(rp, 10 * 60 * 1000).unref?.();
   // 🗓 승인된 스레드 원고 예약 게시 (Render 에서만, 5분마다 1개씩)
   const qp = () => void import("./deals").then((m) => m.queueTick()).catch(() => {});

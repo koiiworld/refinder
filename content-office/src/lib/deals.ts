@@ -464,10 +464,10 @@ export async function replyTick(now = new Date()) {
       try {
         // 키워드 댓글: 미리 검수한 링크 답글을 그대로 (사람당 1번)
         if (post.kw && post.kwReply && c.text.replace(/\s/g, "").includes(post.kw.replace(/\s/g, ""))) {
-          const already = log.some((l) => l.post === post.id && l.user === c.username && l.action === "replied" && l.answer === post.kwReply);
+          const already = log.some((l) => l.post === post.id && l.user === c.username && l.answer === post.kwReply);
           if (already) { entry.reason = "키워드 답글은 이미 보냄"; log.unshift(entry); continue; }
-          await threadsPublish(post.kwReply, c.id);
-          entry.action = "replied"; entry.answer = post.kwReply; tick++; todayCount++;
+          await addReplyDraft({ post: post.id, comment: c.id, user: c.username ?? "", text: c.text.slice(0, 300), answer: post.kwReply });
+          entry.action = "skipped"; entry.reason = "키워드 링크 답글 초안 (검수 대기)"; entry.answer = post.kwReply; tick++;
           log.unshift(entry);
           continue;
         }
@@ -489,8 +489,9 @@ export async function replyTick(now = new Date()) {
           if (a2.action === "reply" && speechLevel(answer) !== tone) problems.push(`말투 불일치 (댓글 ${tone}, 답글 ${speechLevel(answer)})`);
           if (problems.length) entry.reason = problems.join(" / ");
           else {
-            await threadsPublish(answer, c.id);
-            entry.action = "replied"; entry.answer = answer; tick++; todayCount++;
+            // 바로 올리지 않고 초안으로 저장 → 텔레그램으로 검수 받은 뒤 게시 (11/30 사용자 지시)
+            await addReplyDraft({ post: post.id, comment: c.id, user: c.username ?? "", text: c.text.slice(0, 300), answer });
+            entry.action = "skipped"; entry.reason = "초안 저장 (검수 대기)"; entry.answer = answer; tick++;
           }
         }
       } catch (e) {
@@ -501,6 +502,88 @@ export async function replyTick(now = new Date()) {
   }
   await setSetting("deals_replied", handled);
   await setSetting("deals_reply_log", log.slice(0, 300));
+}
+
+// ---------- 답글 초안 (검수 후 게시) ----------
+type ReplyDraft = { did: number; at: string; post: string; comment: string; user: string; text: string; answer: string; status: "pending" | "posted" | "dropped" | "error"; reportedAt?: string; err?: string };
+
+async function draftList() {
+  return (await getSetting<ReplyDraft[]>("deals_reply_drafts")) ?? [];
+}
+
+async function addReplyDraft(d: Omit<ReplyDraft, "did" | "at" | "status">) {
+  const list = await draftList();
+  const did = list.reduce((m, x) => Math.max(m, x.did), 0) + 1;
+  list.push({ ...d, did, at: new Date().toISOString(), status: "pending" });
+  await setSetting("deals_reply_drafts", list.slice(-200));
+}
+
+export async function replyDrafts() {
+  return (await draftList()).filter((d) => d.status === "pending");
+}
+
+/** 검수 끝난 답글 게시. ids 없으면 대기 중인 것 전부. edits = {번호: 고친 문장} */
+export async function postReplyDrafts(ids?: number[], edits: Record<string, string> = {}, drop: number[] = []) {
+  const list = await draftList();
+  const log = (await getSetting<ReplyLog[]>("deals_reply_log")) ?? [];
+  const done: { did: number; ok: boolean; err?: string }[] = [];
+  for (const d of list) {
+    if (d.status !== "pending") continue;
+    if (drop.includes(d.did)) { d.status = "dropped"; done.push({ did: d.did, ok: true }); continue; }
+    if (ids && !ids.includes(d.did) && !(String(d.did) in edits)) continue;
+    const answer = (edits[String(d.did)] ?? d.answer).trim();
+    try {
+      await threadsPublish(answer, d.comment);
+      d.status = "posted"; d.answer = answer;
+      log.unshift({ at: new Date().toISOString(), post: d.post, comment: d.comment, user: d.user, text: d.text, action: "replied", answer, reason: "검수 후 게시" });
+      done.push({ did: d.did, ok: true });
+    } catch (e) {
+      d.status = "error"; d.err = (e as Error).message.slice(0, 200);
+      done.push({ did: d.did, ok: false, err: d.err });
+    }
+  }
+  await setSetting("deals_reply_drafts", list.slice(-200));
+  await setSetting("deals_reply_log", log.slice(0, 300));
+  return done;
+}
+
+/** 새 초안이 있으면 텔레그램으로 검수 요청 (1시간에 최대 1번) */
+export async function replyDraftReport(now = new Date()) {
+  const list = await draftList();
+  const fresh = list.filter((d) => d.status === "pending" && !d.reportedAt);
+  if (!fresh.length) return;
+  const last = (await getSetting<{ at: string }>("deals_reply_draft_report"))?.at;
+  if (last && now.getTime() - Date.parse(last) < 60 * 60_000) return;
+  const lines = [`💬 답글 초안 ${fresh.length}개 (검수 후 게시)`, ""];
+  for (const d of fresh.slice(0, 15)) lines.push(`${d.did}. @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`, `→ ${d.answer}`, "");
+  lines.push("답장 방법", "· 답글 게시 (전부)", "· 답글 1 3 게시 (골라서)", "· 답글 2 빼", "· 답글 2: 고친 문장 (고쳐서 게시)");
+  await report(lines.join("\n"), false);
+  for (const d of fresh.slice(0, 15)) d.reportedAt = now.toISOString();
+  await setSetting("deals_reply_drafts", list);
+  await setSetting("deals_reply_draft_report", { at: now.toISOString() });
+}
+
+/** 텔레그램 '답글 …' 명령 처리 (다른 메시지는 건드리지 않음, 읽음 처리도 안 함) */
+export async function replyCommandTick() {
+  const { messages } = await inbox(false);
+  const seen = (await getSetting<number[]>("deals_reply_cmds")) ?? [];
+  const out: string[] = [];
+  for (const m of messages) {
+    const t = m.text.trim();
+    if (!t.startsWith("답글") || seen.includes(m.id)) continue;
+    seen.push(m.id);
+    const edit = t.match(/^답글\s*(\d+)\s*[:：]\s*([\s\S]+)$/);
+    let done;
+    if (edit) done = await postReplyDrafts([], { [edit[1]]: edit[2] });
+    else if (/빼|삭제|취소/.test(t)) done = await postReplyDrafts([], {}, (t.match(/\d+/g) ?? []).map(Number));
+    else if (/게시|올려|ㄱ/.test(t)) {
+      const nums = (t.match(/\d+/g) ?? []).map(Number);
+      done = await postReplyDrafts(nums.length ? nums : undefined);
+    } else continue;
+    out.push(...done.map((x) => `${x.did}번 ${x.ok ? "처리됨" : "실패: " + x.err}`));
+  }
+  await setSetting("deals_reply_cmds", seen.slice(-200));
+  if (out.length) await report(`✅ 답글 ${out.join(", ")}`, false);
 }
 
 /** 최근 자동 답글 기록 (건너뛴 이유 포함) */
