@@ -74,6 +74,24 @@ async function download(job) {
   } catch {
     /* 제목 없이 */
   }
+  // 로그인해야 보이는 영상: 이 컴퓨터의 브라우저에 로그인된 내 계정으로 한 번 더 (내 컴퓨터에서 켰을 때만 · COOKIES_FROM_BROWSER=chrome 처럼 켬)
+  // 로그인 없이 먼저 해 보고, 로그인이 필요하다고 할 때만 씀. 로그인 정보는 이 컴퓨터 밖으로 나가지 않음
+  const browser = process.env.COOKIES_FROM_BROWSER?.trim();
+  if (!src && browser && /log ?in|sign in|private|cookies|not available|restricted|members?.only|age/i.test(r.err)) {
+    job.message = "내 계정으로 다시 받는 중…";
+    for (const f of fs.readdirSync(job.dir)) fs.rmSync(path.join(job.dir, f), { recursive: true, force: true });
+    const r2 = await run(ytdlpPath(), [...base, "--cookies-from-browser", browser, job.url], job.dir);
+    if (r2.code === 0 && findSrc(job.dir)) {
+      r = r2;
+      src = findSrc(job.dir);
+      try {
+        const info = JSON.parse(r.out.trim().split("\n").pop() || "{}");
+        title = info.title && !/^Video by /.test(info.title) ? info.title : (info.description || "").split("\n")[0] || info.title || "";
+      } catch {
+        /* 제목 없이 */
+      }
+    } else if (/keychain|could not (find|copy|decrypt)|permission|database/i.test(r2.err)) job.cookieWhy = "브라우저의 로그인 정보를 읽지 못했어요. 맥에서 뜨는 허용 창을 확인해 주세요.";
+  }
   const bot = /confirm you.?re not a bot|Sign in to confirm|not a bot/i.test(r.err);
   let pageWhy = "";
   if (!src && !bot) {
@@ -97,7 +115,7 @@ async function download(job) {
     job.message = bot
       ? "사이트가 '로봇이 아닌지 확인'을 요구해서 받지 못했어요. 잠시 뒤 다시 해 보세요."
       : /login|private|cookies|not available|removed/i.test(why)
-        ? "비공개이거나 로그인이 필요한 영상이에요."
+        ? job.cookieWhy || (browser ? "내 계정으로도 볼 수 없는 영상이에요. 브라우저에서 그 사이트에 로그인되어 있는지 확인해 주세요." : "비공개이거나 로그인이 필요한 영상이에요.")
         : /File is larger than max-filesize/i.test(r.out + r.err)
           ? `영상이 너무 커요 (최대 ${MAX_SIZE}).`
           : pageWhy || why.replace(/^ERROR:\s*/, "").slice(0, 200) || "영상을 받지 못했어요.";
