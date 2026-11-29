@@ -20,6 +20,26 @@ services:
       # 비밀번호 없이 공개되는 것을 막음 (APP_PASSWORD 미설정 시 앱 차단)
       - key: REQUIRE_PASSWORD
         value: "1"
+
+  # 🔗 링크 영상 받기 (혼자 도는 작은 사이트 · DB 없음). SITE_PASSWORD 는 Render 화면에서 직접 입력.
+  - type: web
+    name: link-downloader
+    runtime: node
+    plan: free
+    branch: feature/ai-content-office
+    rootDir: link-downloader
+    buildCommand: npm install && node setup-bin.mjs
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # 비밀번호 없이 공개되는 것을 막음 (SITE_PASSWORD 미설정 시 잠김)
+      - key: REQUIRE_PASSWORD
+        value: "1"
+      - key: SITE_PASSWORD
+        sync: false
 # 키(APP_PASSWORD, DATABASE_URL, AI·네이버·유튜브·Higgsfield 키)는 저장소에 넣지 않습니다.
 # 배포 후 Render > 서비스 > Environment > "Add from .env" 에 한 번에 붙여 넣으세요.
 # 필요한 이름: APP_PASSWORD, DATABASE_URL(Supabase Session pooler), OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_AI_API_KEY,

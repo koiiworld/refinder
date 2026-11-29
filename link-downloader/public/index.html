@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>링크 영상 받기</title>
+<style>
+  :root { --bg:#f6f5f1; --card:#fff; --ink:#1c1b19; --muted:#77736b; --line:#e4e1d9; --accent:#1f6f54; --bad:#b3372d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151514; --card:#1f1f1d; --ink:#eeece6; --muted:#9a968d; --line:#33322f; --accent:#5fc49b; --bad:#ef8076; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:48px 16px 64px; }
+  h1 { font-size:26px; margin:0 0 4px; letter-spacing:-.02em; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .row { display:flex; gap:8px; }
+  input[type=text], input[type=password] { flex:1; min-width:0; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button, a.btn { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 16px; background:var(--accent); color:#fff; cursor:pointer; text-decoration:none; white-space:nowrap; }
+  @media (prefers-color-scheme: dark) { button, a.btn { color:#10261d; } }
+  button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
+  label.opt { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:14px; color:var(--muted); }
+  .sites { font-size:13px; color:var(--muted); margin:10px 0 0; }
+  .err { color:var(--bad); font-size:14px; margin:10px 0 0; }
+  ul { list-style:none; padding:0; margin:16px 0 0; display:grid; gap:8px; }
+  li { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; display:flex; gap:12px; align-items:center; }
+  li .info { flex:1; min-width:0; }
+  li .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  li .s { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  li .s.bad { color:var(--bad); }
+  .spin { display:inline-block; width:12px; height:12px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-1px; margin-right:6px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }
+  footer { margin-top:28px; font-size:13px; color:var(--muted); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>링크 영상 받기</h1>
+  <p class="sub">영상이 있는 링크를 붙여넣으면 받아서 이 기기에 저장해요.</p>
+
+  <section class="card" id="login" hidden>
+    <form class="row" id="loginForm">
+      <input type="password" id="pw" placeholder="비밀번호" aria-label="비밀번호" autocomplete="current-password">
+      <button>들어가기</button>
+    </form>
+    <p class="err" id="loginErr" hidden></p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card">
+      <form class="row" id="form">
+        <input type="text" id="url" placeholder="링크 붙여넣기" aria-label="영상 링크" autocomplete="off" inputmode="url">
+        <button id="go">받기</button>
+      </form>
+      <label class="opt"><input type="checkbox" id="auto" checked> 다 받으면 바로 저장</label>
+      <p class="sites">인스타 릴스 · 유튜브 · 틱톡 · 샤오홍슈는 링크 그대로, 테무 · 알리 · 타오바오 같은 쇼핑몰은 상품 페이지 안의 영상을 찾아서 받아요. 공유할 때 같이 복사되는 글자가 섞여 있어도 괜찮아요.</p>
+      <p class="err" id="err" hidden></p>
+    </div>
+    <ul id="list" aria-live="polite"></ul>
+    <footer>
+      로그인해야 보이는 영상·비공개 영상은 받을 수 없어요. 받은 파일은 1시간 뒤 서버에서 지워져요.<br>
+      다른 사람의 영상은 허락받은 범위 안에서만 써 주세요.
+    </footer>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const jobs = [];            // 이 화면에서 넣은 것만
+const saved = new Set();
+const mb = (n) => n == null ? "" : (n / 1048576).toFixed(1) + "MB";
+
+async function call(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || "문제가 생겼어요."), { status: r.status });
+  return d;
+}
+function show(el, msg) { el.textContent = msg || ""; el.hidden = !msg; }
+
+function render() {
+  const list = $("list");
+  list.textContent = "";
+  for (const j of jobs) {
+    const li = document.createElement("li");
+    const info = document.createElement("div"); info.className = "info";
+    const t = document.createElement("div"); t.className = "t"; t.textContent = j.title || j.url;
+    const s = document.createElement("div"); s.className = "s";
+    if (j.status === "ready") s.textContent = mb(j.size);
+    else if (j.status === "error") { s.textContent = j.message; s.classList.add("bad"); }
+    else { const sp = document.createElement("span"); sp.className = "spin"; s.append(sp, j.message || "대기 중"); }
+    info.append(t, s); li.append(info);
+    if (j.status === "ready") {
+      const a = document.createElement("a"); a.className = "btn"; a.href = `/api/jobs/${j.id}/file`; a.textContent = "저장"; li.append(a);
+    } else if (j.status === "error") {
+      const b = document.createElement("button"); b.className = "ghost"; b.textContent = "다시"; b.onclick = () => add(j.url); li.append(b);
+    }
+    list.append(li);
+  }
+}
+
+let timer = null;
+async function poll() {
+  for (const j of jobs) {
+    if (j.status !== "queued" && j.status !== "running") continue;
+    try { Object.assign(j, await call(`/api/jobs/${j.id}`)); }
+    catch (e) { if (e.status === 404) Object.assign(j, { status: "error", message: e.message }); }
+    if (j.status === "ready" && $("auto").checked && !saved.has(j.id)) {
+      saved.add(j.id);
+      const a = document.createElement("a"); a.href = `/api/jobs/${j.id}/file`; a.download = ""; document.body.append(a); a.click(); a.remove();
+    }
+  }
+  render();
+  if (!jobs.some((j) => j.status === "queued" || j.status === "running")) { clearInterval(timer); timer = null; }
+}
+
+async function add(text) {
+  const links = (text.match(/https?:\/\/[^\s"'<>]+/g) || []).slice(0, 10);
+  if (!links.length) return show($("err"), "https:// 로 시작하는 링크를 넣어 주세요.");
+  show($("err"), "");
+  $("go").disabled = true;
+  for (const url of links) {
+    try { jobs.unshift(await call("/api/jobs", { url })); }
+    catch (e) { show($("err"), e.message); if (e.status === 401) location.reload(); }
+  }
+  $("url").value = "";
+  $("go").disabled = false;
+  render();
+  if (!timer) timer = setInterval(poll, 2000);
+}
+
+$("form").onsubmit = (e) => { e.preventDefault(); add($("url").value); };
+$("url").onpaste = (e) => {
+  const t = (e.clipboardData || window.clipboardData).getData("text");
+  if (/https?:\/\//.test(t) && !$("url").value) { e.preventDefault(); add(t); }
+};
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await call("/api/login", { password: $("pw").value }); start(); }
+  catch (err) { show($("loginErr"), err.message); }
+};
+async function start() {
+  try {
+    const me = await call("/api/me");
+    $("login").hidden = me.ok; $("app").hidden = !me.ok;
+    (me.ok ? $("url") : $("pw")).focus();
+  } catch (e) { $("login").hidden = false; show($("loginErr"), e.message); }
+}
+start();
+</script>
+</body>
+</html>
