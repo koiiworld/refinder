@@ -404,6 +404,12 @@ async function geminiJson(system: string, user: string) {
 }
 
 /** 규칙 검사 (AI 와 별개로 코드가 확인) */
+/** 존댓말/반말 판별: 문장 끝(또는 ㅋㅎ·이모지 앞)에 ~요·~니다·~죠·~세요 가 하나라도 있으면 존댓말 */
+export function speechLevel(text: string): "존댓말" | "반말" {
+  const t = text.replace(/[ㄱ-ㅎㅏ-ㅣ]+/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ");
+  return /(요|니다|니까|세요|죠|십시오)(\s|$)/m.test(t) ? "존댓말" : "반말";
+}
+
 export function checkReply(answer: string, post: string) {
   const problems: string[] = [];
   const a = answer.trim();
@@ -467,12 +473,20 @@ export async function replyTick(now = new Date()) {
         }
         const recent = log.filter((l) => l.action === "replied" && l.answer && l.answer !== post.kwReply).slice(0, 8).map((l) => `- ${l.answer}`).join("\n");
         const ctx = `POST:\n${post.body}\n\nCOMMENT (@${c.username}):\n${c.text}\n\nRECENT (최근 보낸 답글, 시작 말 겹치지 말 것):\n${recent || "(없음)"}`;
-        const a1 = await geminiJson(REPLY_RULES, ctx);
+        // 말투는 코드로 정함 (AI 판단이 자꾸 틀려서): 댓글에 존댓말 어미가 있으면 존댓말, 없으면 반말
+        const tone = speechLevel(c.text);
+        const toneCtx = `${ctx}\n\nTONE: 반드시 ${tone}로만 답할 것 (댓글 단 사람이 ${tone}를 씀). ${tone === "존댓말" ? "모든 문장을 ~요/~죠/~네요 등 존댓말로 끝낼 것" : "~요, ~습니다 같은 존댓말 어미를 절대 쓰지 말 것"}`;
+        const a1 = await geminiJson(REPLY_RULES, toneCtx);
         if (a1.action !== "reply") { entry.reason = `1차: ${a1.reason ?? "skip"}`; }
         else {
-          const a2 = await geminiJson(REVIEW_RULES, `${ctx}\n\nANSWER:\n${a1.answer}`);
-          const answer = String(a2.answer ?? "").trim();
+          let a2 = await geminiJson(REVIEW_RULES, `${toneCtx}\n\nANSWER:\n${a1.answer}`);
+          let answer = String(a2.answer ?? "").trim();
+          for (let i = 0; i < 2 && a2.action === "reply" && speechLevel(answer) !== tone; i++) {
+            a2 = await geminiJson(REVIEW_RULES, `${toneCtx}\n\nANSWER:\n${answer}\n\n문제: ANSWER 가 ${speechLevel(answer)}임. ${tone}로 고칠 것.`);
+            answer = String(a2.answer ?? "").trim();
+          }
           const problems = a2.action === "reply" ? checkReply(answer, post.body ?? "") : [`2차: ${a2.reason ?? "skip"}`];
+          if (a2.action === "reply" && speechLevel(answer) !== tone) problems.push(`말투 불일치 (댓글 ${tone}, 답글 ${speechLevel(answer)})`);
           if (problems.length) entry.reason = problems.join(" / ");
           else {
             await threadsPublish(answer, c.id);
