@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { assertPublicUrl, pageVideos } from "./lib/page-video.mjs";
+import { askMac, claim, finish, relayOn } from "./lib/relay.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3200;
@@ -18,6 +19,11 @@ const LOCKED = process.env.REQUIRE_PASSWORD === "1" && !PASSWORD;
 const KEEP_MS = 60 * 60 * 1000;
 const MAX_RUNNING = 2;
 const MAX_SIZE = process.env.MAX_FILESIZE || "1G";
+// 맥이 대신 받기: 인터넷 서버(Render)는 막힌 링크를 맥에 부탁하고, 맥(RELAY_WORKER=1)은 부탁을 받아 처리
+const ASK_MAC = relayOn() && (!!process.env.RENDER || process.env.RELAY_FORCE === "1");
+const IS_MAC_WORKER = relayOn() && process.env.RELAY_WORKER === "1";
+const PUBLIC_BASE = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
+const RELAY_WAIT_MS = 10 * 60 * 1000;
 
 function ffmpegPath() {
   if (process.env.FFMPEG_PATH?.trim()) return process.env.FFMPEG_PATH.trim();
@@ -110,6 +116,21 @@ async function download(job) {
       }
     }
   }
+  const tooBig = /File is larger than max-filesize/i.test(r.out + r.err);
+  if ((!src || process.env.RELAY_FORCE === "1") && ASK_MAC && !job.fromRelay && !tooBig) {
+    // 인터넷 서버에서는 막힘 → 맥(집 인터넷)에 부탁하고 기다림
+    try {
+      const token = crypto.randomBytes(24).toString("hex");
+      for (const f of fs.readdirSync(job.dir)) fs.rmSync(path.join(job.dir, f), { recursive: true, force: true });
+      await askMac(job.id, job.url, token, PUBLIC_BASE);
+      job.relay = { token, at: Date.now() };
+      job.status = "running";
+      job.message = "이 사이트는 인터넷 서버를 막아서, 맥이 대신 받는 중이에요… (맥이 켜져 있어야 해요)";
+      return;
+    } catch (e) {
+      console.error("맥에 부탁하지 못함:", e.message);
+    }
+  }
   if (!src) {
     const why = r.err.split("\n").filter((l) => /ERROR/.test(l)).pop() ?? r.err.trim().split("\n").pop() ?? "";
     job.status = "error";
@@ -117,7 +138,7 @@ async function download(job) {
       ? "사이트가 '로봇이 아닌지 확인'을 요구해서 받지 못했어요. 잠시 뒤 다시 해 보세요."
       : /login|private|cookies|not available|removed/i.test(why)
         ? job.cookieWhy || (browser ? "내 계정으로도 볼 수 없는 영상이에요. 브라우저에서 그 사이트에 로그인되어 있는지 확인해 주세요." : "비공개이거나 로그인이 필요한 영상이에요.")
-        : /File is larger than max-filesize/i.test(r.out + r.err)
+        : tooBig
           ? `영상이 너무 커요 (최대 ${MAX_SIZE}).`
           : pageWhy || why.replace(/^ERROR:\s*/, "").slice(0, 200) || "영상을 받지 못했어요.";
     fs.rmSync(job.dir, { recursive: true, force: true });
@@ -263,6 +284,14 @@ function pump() {
 // 1시간 지난 파일은 지움 (서버에 쌓이지 않게)
 setInterval(() => {
   for (const [id, j] of jobs) {
+    if (j.relay && j.status === "running" && Date.now() - j.relay.at > RELAY_WAIT_MS) {
+      // 맥이 10분 안에 답하지 않음
+      j.relay = null;
+      j.status = "error";
+      j.message = "맥이 꺼져 있는 것 같아요. 맥을 켠 뒤 '다시'를 눌러 주세요.";
+      finish(j.id).catch(() => {});
+      continue;
+    }
     if (Date.now() - j.at < KEEP_MS || j.status === "running" || j.status === "queued") continue;
     if ([...jobs.values()].some((e) => e.edit?.src === j.file && (e.status === "running" || e.status === "queued"))) continue;
     fs.rmSync(j.dir, { recursive: true, force: true });
@@ -328,6 +357,43 @@ const server = http.createServer(async (req, res) => {
       const a = Buffer.from(String(b.password ?? "")), c = Buffer.from(PASSWORD);
       if (!PASSWORD || a.length !== c.length || !crypto.timingSafeEqual(a, c)) return json(res, 401, { error: "비밀번호가 달라요." });
       res.setHeader("set-cookie", `ld=${token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+      return json(res, 200, { ok: true });
+    }
+    // 맥이 받은 영상을 올리는 곳 (일회용 확인 코드로만 열림)
+    const rm = /^\/api\/relay\/([a-f0-9]{24})(\/fail)?$/.exec(p);
+    if (rm) {
+      const job = jobs.get(rm[1]);
+      const a = Buffer.from(u.searchParams.get("token") ?? ""), c = Buffer.from(job?.relay?.token ?? "");
+      if (!job?.relay || a.length !== c.length || !crypto.timingSafeEqual(a, c)) return json(res, 404, { error: "없는 부탁이에요." });
+      if (rm[2]) {
+        const b = await readBody(req);
+        job.relay = null;
+        job.status = "error";
+        job.message = String(b.message || "맥에서도 받지 못했어요.").slice(0, 300);
+        return json(res, 200, { ok: true });
+      }
+      if (req.method !== "PUT") return json(res, 405, { error: "잘못된 요청이에요." });
+      fs.mkdirSync(job.dir, { recursive: true });
+      const file = path.join(job.dir, "src.mp4");
+      let size = 0;
+      const out = fs.createWriteStream(file);
+      await new Promise((resolve, reject) => {
+        req.on("data", (d) => {
+          size += d.length;
+          if (size > 1100 * 1024 * 1024) req.destroy(new Error("too big"));
+        });
+        req.on("error", reject);
+        out.on("error", reject);
+        out.on("finish", resolve);
+        req.pipe(out);
+      });
+      job.relay = null;
+      job.title = safeName(u.searchParams.get("title") ?? "") || job.title;
+      job.file = file;
+      job.size = size;
+      job.status = "ready";
+      job.message = "";
+      afterReady(job).catch(() => {});
       return json(res, 200, { ok: true });
     }
     if (!p.startsWith("/api/jobs")) return json(res, 404, { error: "없는 주소예요." });
@@ -415,4 +481,41 @@ const server = http.createServer(async (req, res) => {
     console.error(e);
   }
 });
-server.listen(PORT, () => console.log(`링크 영상 받기: http://localhost:${PORT}${PASSWORD ? " (비밀번호 사용)" : ""}`));
+// 맥: 인터넷 서버가 적어 둔 부탁을 5초마다 확인 → 받아서 서버로 올림
+async function macWorker() {
+  for (;;) {
+    let row = null;
+    try {
+      row = await claim();
+    } catch (e) {
+      console.error("부탁 확인 실패:", e.message);
+      await new Promise((r) => setTimeout(r, 30_000));
+      continue;
+    }
+    if (!row) {
+      await new Promise((r) => setTimeout(r, 5000));
+      continue;
+    }
+    const tmp = { id: row.id, url: row.url, fromRelay: true, status: "queued", message: "", title: "", file: null, size: null, dir: path.join(os.tmpdir(), `linkdl-relay-${row.id}`), at: Date.now() };
+    try {
+      await assertPublicUrl(new URL(row.url));
+      await download(tmp);
+      const to = `${row.base}/api/relay/${row.id}`;
+      if (tmp.status === "ready") {
+        const res = await fetch(`${to}?token=${row.token}&title=${encodeURIComponent(tmp.title)}`, { method: "PUT", headers: { "content-type": "video/mp4", "content-length": String(tmp.size) }, body: fs.createReadStream(tmp.file), duplex: "half" });
+        if (!res.ok) throw new Error(`올리기 실패 HTTP ${res.status}`);
+      } else {
+        await fetch(`${to}/fail?token=${row.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: `맥에서도 받지 못했어요. ${tmp.message}` }) });
+      }
+    } catch (e) {
+      console.error("대신 받기 실패:", e.message);
+      await fetch(`${row.base}/api/relay/${row.id}/fail?token=${row.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "맥에서 받은 영상을 올리지 못했어요. 다시 해 주세요." }) }).catch(() => {});
+    }
+    fs.rmSync(tmp.dir, { recursive: true, force: true });
+    await finish(row.id).catch(() => {});
+  }
+}
+if (IS_MAC_WORKER) macWorker();
+
+// HOST=127.0.0.1 이면 이 컴퓨터에서만 열림 (맥에서 비밀번호 없이 쓸 때)
+server.listen(PORT, process.env.HOST?.trim() || undefined, () => console.log(`링크 영상 받기: http://localhost:${PORT}${PASSWORD ? " (비밀번호 사용)" : ""}`));
