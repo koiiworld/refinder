@@ -80,7 +80,8 @@
         <input type="text" id="url" placeholder="링크 붙여넣기" aria-label="영상 링크" autocomplete="off" inputmode="url">
         <button id="go">받기</button>
       </form>
-      <label class="opt"><input type="checkbox" id="auto" checked> 다 받으면 바로 저장</label>
+      <label class="opt"><input type="checkbox" id="auto" checked> 다 받으면 원본도 바로 저장</label>
+      <p class="sites" style="color:var(--ink)">영상을 받으면 바로 아래에 편집 화면이 열려요: 앞뒤 자르기(타임라인) · 배속 0.5~4배 · 소리 끄기 · 자막 없애기</p>
       <p class="sites">인스타 릴스 · 유튜브 · 틱톡 · 샤오홍슈는 링크 그대로, 테무 · 알리 · 타오바오 같은 쇼핑몰은 상품 페이지 안의 영상을 찾아서 받아요. 공유할 때 같이 복사되는 글자가 섞여 있어도 괜찮아요.</p>
       <p class="err" id="err" hidden></p>
     </div>
@@ -118,6 +119,7 @@
 const $ = (id) => document.getElementById(id);
 const jobs = [];            // 이 화면에서 넣은 것만
 const saved = new Set();
+const opened = new Set();
 const mb = (n) => n == null ? "" : (n / 1048576).toFixed(1) + "MB";
 
 async function call(path, body) {
@@ -156,6 +158,8 @@ async function poll() {
     if (j.status !== "queued" && j.status !== "running") continue;
     try { Object.assign(j, await call(`/api/jobs/${j.id}`)); }
     catch (e) { if (e.status === 404) Object.assign(j, { status: "error", message: e.message }); }
+    // 다 받으면 편집 화면(자르기·배속·소리 끄기·자막 없애기)을 바로 엶 — 이미 다른 영상을 편집 중이면 그대로 둠
+    if (j.status === "ready" && j.kind !== "edit" && !opened.has(j.id)) { opened.add(j.id); if (!ed.job) setTimeout(() => openEditor(j), 0); }
     if (j.status === "ready" && (j.kind === "edit" || $("auto").checked) && !saved.has(j.id)) {
       saved.add(j.id);
       const a = document.createElement("a"); a.href = `/api/jobs/${j.id}/file`; a.download = ""; document.body.append(a); a.click(); a.remove();
