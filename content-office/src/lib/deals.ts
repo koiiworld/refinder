@@ -556,7 +556,14 @@ export async function replyDraftReport(now = new Date()) {
   if (last && now.getTime() - Date.parse(last) < 60 * 60_000) return;
   const lines = [`💬 답글 초안 ${fresh.length}개 (검수 후 게시)`, ""];
   for (const d of fresh.slice(0, 15)) lines.push(`${d.did}. @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`, `→ ${d.answer}`, "");
-  lines.push("답장 방법", "· 답글 게시 (전부)", "· 답글 1 3 게시 (골라서)", "· 답글 2 빼", "· 답글 2: 고친 문장 (고쳐서 게시)");
+  const n = fresh[0].did, n2 = fresh[1]?.did;
+  lines.push(
+    "이렇게 답장해 주세요 👇",
+    fresh.length > 1 ? `✅ 위 초안 전부 올리기 → 답글 게시` : `✅ 그대로 올리기 → 답글 게시`,
+    ...(fresh.length > 1 ? [`✅ 몇 개만 올리기 → 답글 ${n}${n2 ? " " + n2 : ""} 게시 (초안 앞 번호)`] : []),
+    `❌ 안 올리기 → 답글 ${n} 빼`,
+    `✏️ 고쳐서 올리기 → 답글 ${n}: 고친 문장`,
+  );
   await report(lines.join("\n"), false);
   for (const d of fresh.slice(0, 15)) d.reportedAt = now.toISOString();
   await setSetting("deals_reply_drafts", list);
