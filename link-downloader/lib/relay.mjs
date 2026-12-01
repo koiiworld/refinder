@@ -23,6 +23,9 @@ async function db() {
     status text NOT NULL DEFAULT 'waiting', created_at timestamptz NOT NULL DEFAULT now())`);
   // 데이터베이스의 공개 접속 통로로는 이 표를 못 보게 잠금
   await p.query("ALTER TABLE link_relay ENABLE ROW LEVEL SECURITY");
+  // 사이트 설정 한두 개를 적어 두는 표 (구글 드라이브 연결 정보) — 마찬가지로 공개 통로로는 못 보게 잠금
+  await p.query("CREATE TABLE IF NOT EXISTS link_settings (key text PRIMARY KEY, value text NOT NULL)");
+  await p.query("ALTER TABLE link_settings ENABLE ROW LEVEL SECURITY");
   pool = p;
   return pool;
 }
@@ -44,4 +47,14 @@ export async function claim() {
 
 export async function finish(id) {
   await (await db()).query("DELETE FROM link_relay WHERE id=$1", [id]);
+}
+
+/** 설정 읽기·쓰기 (값이 null 이면 지움) */
+export async function getSetting(key) {
+  return (await (await db()).query("SELECT value FROM link_settings WHERE key=$1", [key])).rows[0]?.value ?? null;
+}
+export async function setSetting(key, value) {
+  const d = await db();
+  if (value == null) await d.query("DELETE FROM link_settings WHERE key=$1", [key]);
+  else await d.query("INSERT INTO link_settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", [key, value]);
 }

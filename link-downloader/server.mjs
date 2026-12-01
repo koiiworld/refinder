@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { assertPublicUrl, pageVideos } from "./lib/page-video.mjs";
+import { authUrl, connect, disconnect, driveOn, driveSet, uploadToDrive } from "./lib/drive.mjs";
 import { askMac, claim, finish, relayOn } from "./lib/relay.mjs";
 import { MAX_BOXES, PER_SHEET, findSubtitleBoxes, frameTimes, gridFor } from "./lib/subs.mjs";
 
@@ -25,6 +26,9 @@ const ASK_MAC = relayOn() && (!!process.env.RENDER || process.env.RELAY_FORCE ==
 const IS_MAC_WORKER = relayOn() && process.env.RELAY_WORKER === "1";
 const PUBLIC_BASE = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
 const RELAY_WAIT_MS = 10 * 60 * 1000;
+// 구글 허용 화면에서 돌아올 주소 (구글 클라우드의 '승인된 리디렉션 URI'에 똑같이 적어야 함)
+const GOOGLE_REDIRECT = `${(process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, "")}/api/google/callback`;
+const googleStates = new Map(); // 허용 화면에 다녀오는 동안만 쓰는 확인 코드
 
 function ffmpegPath() {
   if (process.env.FFMPEG_PATH?.trim()) return process.env.FFMPEG_PATH.trim();
@@ -249,11 +253,24 @@ async function edit(job) {
   job.message = "";
 }
 
+/** 받은(편집한) 영상을 구글 드라이브 폴더에 올림 — 화면을 닫아도 서버가 끝까지 올림 */
+function driveUp(job) {
+  if (job.drive?.status === "uploading" || job.drive?.status === "done") return;
+  job.drive = { status: "uploading" };
+  uploadToDrive(job.file, `${job.title}${path.extname(job.file) || ".mp4"}`)
+    .then((r) => (job.drive = { status: "done", link: r.link }))
+    .catch((e) => {
+      job.drive = { status: "error", message: String(e.message || e).slice(0, 200) };
+      console.error("드라이브 올리기 실패:", e.message);
+    });
+}
+const onReady = (job) => afterReady(job).catch(() => {}).then(() => job.toDrive && driveUp(job));
+
 function pump() {
   while (running < MAX_RUNNING && queue.length) {
     const job = queue.shift();
     running++;
-    (job.kind === "edit" ? edit(job) : download(job).then(() => job.status === "ready" && afterReady(job).catch(() => {})))
+    (job.kind === "edit" ? edit(job).then(() => job.toDrive && driveUp(job)) : download(job).then(() => job.status === "ready" && onReady(job)))
       .catch((e) => {
         job.status = "error";
         job.message = String(e.message || e).slice(0, 200);
@@ -276,7 +293,7 @@ setInterval(() => {
       finish(j.id).catch(() => {});
       continue;
     }
-    if (Date.now() - j.at < KEEP_MS || j.status === "running" || j.status === "queued") continue;
+    if (Date.now() - j.at < KEEP_MS || j.status === "running" || j.status === "queued" || j.drive?.status === "uploading") continue;
     if ([...jobs.values()].some((e) => e.edit?.src === j.file && (e.status === "running" || e.status === "queued"))) continue;
     fs.rmSync(j.dir, { recursive: true, force: true });
     jobs.delete(id);
@@ -320,7 +337,7 @@ const readBody = (req) =>
       }
     });
   });
-const view = (j) => ({ id: j.id, kind: j.kind ?? "download", url: j.url, status: j.status, message: j.message, title: j.title, size: j.size, duration: j.duration ?? null, width: j.width ?? null, height: j.height ?? null, hasAudio: j.hasAudio ?? null, strip: !!j.strip });
+const view = (j) => ({ id: j.id, kind: j.kind ?? "download", url: j.url, status: j.status, message: j.message, title: j.title, size: j.size, duration: j.duration ?? null, width: j.width ?? null, height: j.height ?? null, hasAudio: j.hasAudio ?? null, strip: !!j.strip, drive: j.drive ?? null });
 const num = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
 
 /** 파일 보내기 (미리보기에서 원하는 지점으로 바로 넘기려면 구간 요청을 받아야 함) */
@@ -352,7 +369,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       return res.end(fs.readFileSync(path.join(ROOT, "public", "index.html")));
     }
-    if (p === "/api/me") return json(res, 200, { needPassword: !!PASSWORD, ok: authed(req), ai: !!process.env.ANTHROPIC_API_KEY?.trim(), mac: ASK_MAC });
+    // drive: "on" 연결됨 · "off" 연결 전(연결 버튼 보임) · "none" 구글 값이 아직 없음
+    if (p === "/api/me") return json(res, 200, { needPassword: !!PASSWORD, ok: authed(req), ai: !!process.env.ANTHROPIC_API_KEY?.trim(), mac: ASK_MAC, drive: !driveSet() ? "none" : authed(req) && (await driveOn().catch(() => false)) ? "on" : "off" });
     if (req.method === "POST" && p === "/api/login") {
       const b = await readBody(req);
       const a = Buffer.from(String(b.password ?? "")), c = Buffer.from(PASSWORD);
@@ -394,8 +412,38 @@ const server = http.createServer(async (req, res) => {
       job.size = size;
       job.status = "ready";
       job.message = "";
-      afterReady(job).catch(() => {});
+      onReady(job);
       return json(res, 200, { ok: true });
+    }
+    // 구글 드라이브 연결: 시작 → 구글 허용 화면 → 돌아옴
+    if (p.startsWith("/api/google/")) {
+      const back = (code) => (res.writeHead(302, { location: `/?drive=${code}`, "cache-control": "no-store" }), res.end());
+      if (!authed(req)) return req.method === "GET" ? back("login") : json(res, 401, { error: "비밀번호를 먼저 넣어 주세요." });
+      if (!driveSet()) return req.method === "GET" ? back("none") : json(res, 503, { error: "구글 연결 값이 아직 없어요." });
+      if (req.method === "GET" && p === "/api/google/start") {
+        for (const [k, at] of googleStates) if (Date.now() - at > 10 * 60 * 1000) googleStates.delete(k);
+        const state = crypto.randomBytes(16).toString("hex");
+        googleStates.set(state, Date.now());
+        res.writeHead(302, { location: authUrl(GOOGLE_REDIRECT, state), "cache-control": "no-store" });
+        return res.end();
+      }
+      if (req.method === "GET" && p === "/api/google/callback") {
+        const state = u.searchParams.get("state") ?? "", code = u.searchParams.get("code") ?? "";
+        if (!googleStates.delete(state)) return back("retry");
+        if (!code) return back("denied");
+        try {
+          await connect(code, GOOGLE_REDIRECT);
+          return back("ok");
+        } catch (e) {
+          console.error("구글 연결 실패:", e.message);
+          return back("fail");
+        }
+      }
+      if (req.method === "POST" && p === "/api/google/disconnect") {
+        await disconnect();
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 404, { error: "없는 주소예요." });
     }
     if (!p.startsWith("/api/jobs")) return json(res, 404, { error: "없는 주소예요." });
     if (!authed(req)) return json(res, 401, { error: "비밀번호를 먼저 넣어 주세요." });
@@ -416,18 +464,19 @@ const server = http.createServer(async (req, res) => {
       }
       if (queue.length >= 20) return json(res, 429, { error: "받는 중인 영상이 너무 많아요. 잠시 뒤 다시 해 주세요." });
       const id = crypto.randomBytes(12).toString("hex");
-      const job = { id, url: link.href, status: "queued", message: "대기 중", title: link.hostname, file: null, size: null, dir: path.join(os.tmpdir(), `linkdl-${id}`), at: Date.now() };
+      const job = { id, url: link.href, status: "queued", message: "대기 중", title: link.hostname, file: null, size: null, dir: path.join(os.tmpdir(), `linkdl-${id}`), at: Date.now(), toDrive: b.drive === true };
       jobs.set(id, job);
       queue.push(job);
       pump();
       return json(res, 200, view(job));
     }
-    const m = /^\/api\/jobs\/([a-f0-9]{24})(\/file|\/strip|\/edit|\/subs)?$/.exec(p);
+    const m = /^\/api\/jobs\/([a-f0-9]{24})(\/file|\/strip|\/edit|\/subs|\/drive)?$/.exec(p);
     const job = m && jobs.get(m[1]);
     if (!job) return json(res, 404, { error: "없거나 지워진 영상이에요. 링크를 다시 넣어 주세요." });
     if (!m[2] && req.method === "DELETE") {
       // 지우기: 서버에 있는 파일도 바로 지움 (받는 중·편집에 쓰이는 중이면 끝난 뒤에)
       if (job.status === "running") return json(res, 409, { error: "처리 중인 영상은 끝난 뒤에 지울 수 있어요." });
+      if (job.drive?.status === "uploading") return json(res, 409, { error: "드라이브에 올리는 중이에요. 끝난 뒤에 지워 주세요." });
       if ([...jobs.values()].some((e) => e.edit?.src === job.file && job.file && (e.status === "running" || e.status === "queued"))) return json(res, 409, { error: "이 영상으로 편집본을 만드는 중이에요. 끝난 뒤에 지워 주세요." });
       const qi = queue.indexOf(job);
       if (qi >= 0) queue.splice(qi, 1);
@@ -441,6 +490,12 @@ const server = http.createServer(async (req, res) => {
       const f = path.join(job.dir, "strip.jpg");
       if (!job.strip || !fs.existsSync(f)) return json(res, 404, { error: "없어요." });
       return sendFile(req, res, f, { "content-type": "image/jpeg", "cache-control": "private, max-age=3600" });
+    }
+    if (m[2] === "/drive") {
+      if (req.method !== "POST") return json(res, 405, { error: "잘못된 요청이에요." });
+      if (!(await driveOn().catch(() => false))) return json(res, 400, { error: "구글 드라이브가 연결되지 않았어요." });
+      driveUp(job);
+      return json(res, 200, view(job));
     }
     if (m[2] === "/subs") {
       if (req.method !== "POST") return json(res, 405, { error: "잘못된 요청이에요." });
@@ -469,7 +524,7 @@ const server = http.createServer(async (req, res) => {
         }));
       const opts = { start, end, speed: num(b.speed, 0.5, 4, 1), mute: b.mute === true, boxes };
       const id = crypto.randomBytes(12).toString("hex");
-      const e = { id, kind: "edit", url: job.url, status: "queued", message: "대기 중", title: `${job.title} (편집)`, file: null, size: null, dir: path.join(os.tmpdir(), `linkdl-${id}`), at: Date.now(), edit: { src: job.file, opts, meta: { width: job.width, height: job.height, hasAudio: job.hasAudio } } };
+      const e = { id, kind: "edit", url: job.url, status: "queued", message: "대기 중", title: `${job.title} (편집)`, file: null, size: null, dir: path.join(os.tmpdir(), `linkdl-${id}`), at: Date.now(), toDrive: b.drive === true, edit: { src: job.file, opts, meta: { width: job.width, height: job.height, hasAudio: job.hasAudio } } };
       jobs.set(id, e);
       queue.push(e);
       pump();

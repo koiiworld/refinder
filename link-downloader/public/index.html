@@ -20,7 +20,8 @@
   button, a.btn { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 16px; background:var(--accent); color:#fff; cursor:pointer; text-decoration:none; white-space:nowrap; }
   @media (prefers-color-scheme: dark) { button, a.btn { color:#10261d; } }
   button:disabled { opacity:.5; cursor:default; }
-  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
+  button.ghost, a.btn.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
+  li .s a { color:var(--accent); }
   label.opt { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:14px; color:var(--muted); }
   .sites { font-size:13px; color:var(--muted); margin:10px 0 0; }
   .err { color:var(--bad); font-size:14px; margin:10px 0 0; }
@@ -90,6 +91,9 @@
       <p class="hint" id="preHint" hidden>체크한 대로 처리한 영상이 저장돼요. 자막 자리는 AI가 찾아요.</p>
       <p class="err" id="aiOff" hidden>이 주소에는 Claude 키가 아직 없어서 자막 자리를 자동으로 찾지 못해요. Render의 link-downloader → Environment에 ANTHROPIC_API_KEY를 넣으면 자동으로 돼요.</p>
       <label class="opt"><input type="checkbox" id="auto" checked> 다 받으면 바로 저장</label>
+      <label class="opt" id="driveOpt" hidden><input type="checkbox" id="toDrive"> 구글 드라이브에도 저장 ('링크 영상' 폴더) <button type="button" class="ghost" id="driveCut" style="padding:4px 8px; font-size:13px; font-weight:500; margin-left:auto">연결 끊기</button></label>
+      <p class="hint" id="driveOff" hidden><a class="btn ghost" href="/api/google/start" style="padding:8px 12px">구글 드라이브 연결</a> 한 번 연결해 두면 받은 영상이 내 드라이브에 자동으로 올라가요.</p>
+      <p class="hint" id="driveMsg" hidden></p>
       <p class="sites" style="color:var(--ink)">영상을 받으면 아래에 편집 화면이 열려요: 앞뒤 자르기(타임라인) · 배속 0.5~4배</p>
       <p class="sites">인스타 릴스 · 유튜브 · 틱톡 · 샤오홍슈는 링크 그대로, 테무 · 알리 · 타오바오 같은 쇼핑몰은 상품 페이지 안의 영상을 찾아서 받아요. 공유할 때 같이 복사되는 글자가 섞여 있어도 괜찮아요.</p>
       <p class="err" id="err" hidden></p>
@@ -152,14 +156,22 @@ function render() {
     else { const sp = document.createElement("span"); sp.className = "spin"; s.append(sp, j.message || "대기 중"); }
     info.append(t, s);
     if (j.note) { const n = document.createElement("div"); n.className = "s"; n.textContent = j.note; info.append(n); }
+    if (j.drive) {
+      const n = document.createElement("div"); n.className = "s";
+      if (j.drive.status === "uploading") { const sp = document.createElement("span"); sp.className = "spin"; n.append(sp, "구글 드라이브에 올리는 중…"); }
+      else if (j.drive.status === "done") { const a = document.createElement("a"); a.href = j.drive.link; a.target = "_blank"; a.rel = "noopener"; a.textContent = "드라이브에서 열기"; n.append("구글 드라이브에 저장됨 · ", a); }
+      else { n.classList.add("bad"); n.textContent = `드라이브에 올리지 못했어요. ${j.drive.message || ""}`; }
+      info.append(n);
+    }
     li.append(info);
     if (j.status === "ready") {
       if (j.kind !== "edit") { const b = document.createElement("button"); b.className = "ghost"; b.textContent = "편집"; b.onclick = () => openEditor(j); li.append(b); }
       const a = document.createElement("a"); a.className = "btn"; a.href = `/api/jobs/${j.id}/file`; a.textContent = "저장"; li.append(a);
+      if (driveOn && (!j.drive || j.drive.status === "error")) { const b = document.createElement("button"); b.className = "ghost"; b.textContent = "드라이브"; b.setAttribute("aria-label", `${j.title} 구글 드라이브에 올리기`); b.onclick = () => sendDrive(j); li.append(b); }
     } else if (j.status === "error") {
       const b = document.createElement("button"); b.className = "ghost"; b.textContent = "다시"; b.onclick = () => add(j.url); li.append(b);
     }
-    if (j.status !== "running") {
+    if (j.status !== "running" && j.drive?.status !== "uploading") {
       const d = document.createElement("button"); d.className = "ghost del"; d.textContent = "삭제"; d.setAttribute("aria-label", `${j.title || j.url} 삭제`);
       d.onclick = () => removeJob(j); li.append(d);
     }
@@ -176,10 +188,20 @@ async function removeJob(j) {
   const i = jobs.indexOf(j); if (i >= 0) jobs.splice(i, 1);
   render();
 }
+// 이미 받은 영상을 구글 드라이브에 올림
+async function sendDrive(j) {
+  try { Object.assign(j, await call(`/api/jobs/${j.id}/drive`, {})); }
+  catch (e) { j.drive = { status: "error", message: e.message }; }
+  render();
+  if (!timer) timer = setInterval(poll, 2000);
+}
+let driveOn = false;
+const wantDrive = () => driveOn && $("toDrive").checked;
+const busy = (j) => j.status === "queued" || j.status === "running" || j.drive?.status === "uploading";
 let timer = null;
 async function poll() {
   for (const j of jobs) {
-    if (j.status !== "queued" && j.status !== "running") continue;
+    if (!busy(j)) continue;
     try { Object.assign(j, await call(`/api/jobs/${j.id}`)); }
     catch (e) { if (e.status === 404) Object.assign(j, { status: "error", message: e.message }); }
     // 다 받으면 편집 화면(자르기·배속·소리 끄기·자막 없애기)을 바로 엶 — 이미 다른 영상을 편집 중이면 그대로 둠
@@ -194,7 +216,7 @@ async function poll() {
     }
   }
   render();
-  if (!jobs.some((j) => j.status === "queued" || j.status === "running")) { clearInterval(timer); timer = null; }
+  if (!jobs.some(busy)) { clearInterval(timer); timer = null; }
 }
 
 // 받기 전에 체크한 것(자막 없애기·소리 끄기)을 받은 영상에 자동으로 적용
@@ -209,14 +231,15 @@ async function autoEdit(j) {
   const failed = pre.subs && !boxes.length;
   if (boxes.length || pre.mute) {
     try {
-      const e = await call(`/api/jobs/${j.id}/edit`, { start: 0, end: null, speed: 1, mute: pre.mute, boxes });
+      const e = await call(`/api/jobs/${j.id}/edit`, { start: 0, end: null, speed: 1, mute: pre.mute, boxes, drive: pre.drive });
       e.note = [boxes.length ? `자막 자리 ${boxes.length}곳 지움` : "", pre.mute ? "소리 끔" : ""].filter(Boolean).join(" · ");
       jobs.unshift(e);
       j.note = failed ? `${why} 자막은 그대로 두고 처리했어요. '편집'에서 상자를 직접 맞출 수 있어요.` : "원본";
-    } catch (e) { j.note = `처리하지 못했어요. ${e.message}`; j.pre = null; }
+    } catch (e) { j.note = `처리하지 못했어요. ${e.message}`; j.pre = null; if (pre.drive) sendDrive(j); }
   } else {
     // 자막만 골랐는데 못 찾음 → 원본을 주고 편집 화면에서 직접 맞추게
     j.note = `${why} '편집'에서 '자막 없애기'를 체크하고 상자를 직접 맞춰 주세요.`; j.pre = null;
+    if (pre.drive) sendDrive(j); // 처리 못 한 원본이라도 드라이브에는 올려 둠
     if (!ed.job) openEditor(j);
   }
   render();
@@ -230,8 +253,10 @@ async function add(text) {
   $("go").disabled = true;
   for (const url of links) {
     try {
-      const j = await call("/api/jobs", { url });
-      if ($("preSubs").checked || $("preMute").checked) j.pre = { subs: $("preSubs").checked, mute: $("preMute").checked };
+      // 받기 전에 체크한 게 있으면 처리한 영상만 드라이브로, 없으면 받은 그대로 드라이브로 (서버가 알아서 올림)
+      const pre = $("preSubs").checked || $("preMute").checked;
+      const j = await call("/api/jobs", { url, drive: wantDrive() && !pre });
+      if (pre) j.pre = { subs: $("preSubs").checked, mute: $("preMute").checked, drive: wantDrive() };
       jobs.unshift(j);
     }
     catch (e) { show($("err"), e.message); if (e.status === 401) location.reload(); }
@@ -356,7 +381,7 @@ $("edSave").onclick = async () => {
   if (!cut && !subs && !mute && ed.speed === 1) return show($("edErr"), "바꾼 게 없어요. 그대로 받으려면 아래 목록의 '저장'을 눌러 주세요.");
   show($("edErr"), ""); $("edSave").disabled = true;
   try {
-    jobs.unshift(await call(`/api/jobs/${ed.job.id}/edit`, { start: ed.start, end: cut ? ed.end : null, speed: ed.speed, mute, boxes: subs ? ed.boxes : [] }));
+    jobs.unshift(await call(`/api/jobs/${ed.job.id}/edit`, { start: ed.start, end: cut ? ed.end : null, speed: ed.speed, mute, boxes: subs ? ed.boxes : [], drive: wantDrive() }));
     render(); if (!timer) timer = setInterval(poll, 2000);
     $("list").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (e) { show($("edErr"), e.message); }
@@ -373,6 +398,11 @@ $("url").onpaste = (e) => {
   el.value = [cur, ...links].filter(Boolean).join(" ");
   show($("err"), "");
 };
+$("toDrive").onchange = () => localStorage.setItem("toDrive", $("toDrive").checked ? "1" : "0");
+$("driveCut").onclick = async () => {
+  if (!confirm("구글 드라이브 연결을 끊을까요? 이미 올라간 영상은 드라이브에 그대로 있어요.")) return;
+  try { await call("/api/google/disconnect", {}); show($("driveMsg"), "연결을 끊었어요."); start(); } catch (e) { show($("driveMsg"), e.message); }
+};
 $("form").onsubmit = (e) => { e.preventDefault(); add($("url").value); };
 $("loginForm").onsubmit = async (e) => {
   e.preventDefault();
@@ -384,6 +414,14 @@ async function start() {
     const me = await call("/api/me");
     $("login").hidden = me.ok; $("app").hidden = !me.ok;
     $("aiOff").hidden = me.ai !== false;
+    driveOn = me.drive === "on";
+    $("driveOpt").hidden = !driveOn; $("driveOff").hidden = me.drive !== "off";
+    $("toDrive").checked = localStorage.getItem("toDrive") !== "0";
+    const back = new URLSearchParams(location.search).get("drive");
+    if (back && me.ok) {
+      show($("driveMsg"), { ok: "구글 드라이브가 연결됐어요. 이제 받은 영상이 '링크 영상' 폴더에 올라가요.", denied: "구글 화면에서 허용하지 않아 연결되지 않았어요.", retry: "시간이 지나 연결이 취소됐어요. '구글 드라이브 연결'을 다시 눌러 주세요.", fail: "구글 연결에 실패했어요. 잠시 뒤 다시 해 주세요.", login: "비밀번호를 넣은 뒤 다시 연결해 주세요." }[back] || "");
+      history.replaceState(null, "", "/");
+    }
     (me.ok ? $("url") : $("pw")).focus();
   } catch (e) { $("login").hidden = false; show($("loginErr"), e.message); }
 }
