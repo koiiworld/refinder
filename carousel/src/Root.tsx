@@ -5,6 +5,7 @@ import {Cover} from './slides/Cover';
 import {Outro} from './slides/Outro';
 import {Product} from './slides/Product';
 import {PhotoSlide} from './photo/PhotoSlide';
+import {InfoCard} from './info/InfoCard';
 
 // 인스타그램 세로 캐러셀 4:5 (1080x1350)
 const W = 1080;
@@ -14,6 +15,16 @@ const FPS = 30;
 export const RemotionRoot: React.FC = () => {
   return (
     <>
+    {/* 인스타 정보형 카드뉴스 (정지 이미지). posts/info-*.json → render-info.mjs */}
+    <Composition
+      id="InfoCard"
+      component={InfoCard}
+      durationInFrames={1}
+      fps={FPS}
+      width={W}
+      height={H}
+      defaultProps={{account: 'koi._.world', page: 1, total: 1, slide: {kind: 'cover', lines: ['제목'], highlight: '강조'}}}
+    />
     {/* 사진 꽉 채우는 제품 나열형. posts/*.json 으로 렌더링 (render-post.mjs) */}
     <Composition
       id="PhotoSlide"
