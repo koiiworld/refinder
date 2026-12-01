@@ -1,0 +1,264 @@
+<title>말랑마을 시즌 1 스토리보드</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap">
+<style>
+/* VOICE everyday production sheet for a toddler series
+   IDEA one day in the village, sunrise to moonlight; episodes are stops on that day
+   PICTURE the day strip: 8 sky-coloured stations with each episode's cast; then the cast to true scale
+   COLOUR white ground, duck yellow leads, sky blue supports, coral marks hooks; night navy for dark theme
+   TYPE Jua display + Gowun Dodum text
+   LAYOUT title row, day strip full width; phone: strip scrolls sideways, cut frames scroll sideways */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#141826);--ink:light-dark(#22223a,#eef0fa);--soft:light-dark(#5c5f78,#aab0cc);
+--line:light-dark(#e6e8f0,#2c3148);--panel:light-dark(#f6f8fc,#1c2133);
+--yel:light-dark(#ffcf33,#f3c42e);--yel-soft:light-dark(#fff4cc,#3a3320);
+--sky:light-dark(#4aa8e8,#6dbbf0);--sky-soft:light-dark(#e3f2fd,#1d3149);
+--coral:light-dark(#f25c5c,#ff7d7d);--coral-soft:light-dark(#ffe6e3,#40252a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Gowun Dodum","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:Jua,"Gowun Dodum",sans-serif;font-weight:400;line-height:1.1;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px)}
+h2{font-size:clamp(24px,3vw,32px)}
+h3{font-size:21px}
+p{margin:0}
+.soft{color:var(--soft)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end}
+.facts{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px}
+.facts b{font-family:Jua,sans-serif;font-weight:400;font-size:24px;display:block;line-height:1.1}
+.note-free{margin-top:10px;font-size:14px;color:var(--soft)}
+@media(max-width:760px){.top{grid-template-columns:1fr}}
+/* day strip */
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0;border-radius:22px;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:22px}
+.stop{scroll-snap-align:start;padding:16px 14px 14px;color:#22223a;display:flex;flex-direction:column;gap:8px;min-height:250px;text-decoration:none;position:relative}
+.stop.dark{color:#f4f6ff}
+.stop .ep{font-family:Jua,sans-serif;font-size:15px;opacity:.85}
+.stop .tt{font-family:Jua,sans-serif;font-size:21px;line-height:1.15}
+.stop .meta{font-size:13px;opacity:.9}
+.stop .faces{display:flex;margin-top:auto}
+.stop .faces img{width:52px;height:52px;border-radius:50%;object-fit:cover;object-position:50% 25%;border:3px solid rgba(255,255,255,.85);background:#fff;margin-right:-10px}
+.stop .dur{font-family:Jua,sans-serif;font-size:17px}
+.stop .faces img{width:44px;height:44px}
+@media(max-width:1000px){.strip{grid-template-columns:repeat(8,minmax(150px,1fr))}.stop .faces img{width:52px;height:52px}}
+.castwrap{overflow-x:auto}
+.stop:focus-visible{outline:3px solid var(--coral);outline-offset:-3px}
+/* cast */
+.cast{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;align-items:end;border-bottom:3px solid var(--ink);padding-bottom:0}
+.who{display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.who img{width:100%;max-width:150px;aspect-ratio:1/1;object-fit:cover;object-position:50% 40%;border-radius:14px 14px 0 0}
+.names{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin-top:8px;text-align:center;font-size:14px}
+.names b{font-family:Jua,sans-serif;font-weight:400;font-size:19px;display:block}
+.names i{font-style:normal;color:var(--soft)}
+@media(max-width:700px){.castin{width:760px}}
+/* rules */
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.rule{background:var(--panel);border-radius:16px;padding:16px}
+.rule h3{font-size:19px;margin-bottom:6px}
+.rule p{font-size:15px}
+@media(max-width:860px){.rules{grid-template-columns:1fr}}
+/* episodes */
+.epi{border-top:1px solid var(--line)}
+.epi-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center}
+.badge{font-family:Jua,sans-serif;font-size:20px;border-radius:14px;padding:8px 12px;color:#22223a;text-align:center;line-height:1.1}
+.badge.dark{color:#f4f6ff}
+.badge small{display:block;font-size:13px;opacity:.85}
+.epi-head .sub{font-size:15px;color:var(--soft)}
+.lesson{font-size:14px;background:var(--yel-soft);border-radius:999px;padding:4px 12px;white-space:nowrap}
+@media(max-width:600px){.epi-head{grid-template-columns:auto minmax(0,1fr)}.lesson{grid-column:1/-1;justify-self:start;white-space:normal}}
+.cuts{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:16px 2px 8px}
+.cut{flex:0 0 210px;scroll-snap-align:start;display:flex;flex-direction:column;gap:8px}
+.frame{aspect-ratio:9/16;border-radius:16px;position:relative;overflow:hidden;color:#22223a}
+.frame.dark{color:#f4f6ff}
+.frame .tc{position:absolute;left:10px;top:10px;font-family:Jua,sans-serif;font-size:15px;background:rgba(255,255,255,.85);color:#22223a;border-radius:8px;padding:1px 8px}
+.frame .hook{position:absolute;right:10px;top:10px;font-family:Jua,sans-serif;font-size:13px;background:var(--coral);color:#fff;border-radius:8px;padding:2px 8px}
+.frame .cap{position:absolute;left:10px;right:10px;top:42%;text-align:center;font-family:Jua,sans-serif;font-size:21px;line-height:1.2;background:rgba(255,255,255,.92);color:#22223a;border-radius:14px;padding:8px 6px}
+.frame .ppl{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;align-items:flex-end;gap:2px}
+.frame .ppl img{border-radius:50%;object-fit:cover;object-position:50% 30%;border:3px solid rgba(255,255,255,.9);background:#fff}
+.frame .shot{position:absolute;left:10px;bottom:6px;font-size:12px;opacity:.9}
+.act{font-size:15px;line-height:1.5}
+.tech{font-size:13px;color:var(--soft);display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px}
+.link{flex:0 0 150px;align-self:stretch;border:2px dashed var(--line);border-radius:16px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:12px;font-size:14px;color:var(--soft)}
+.link b{font-family:Jua,sans-serif;font-weight:400;color:var(--ink);font-size:17px}
+/* longform */
+.lf{display:flex;height:64px;border-radius:14px;overflow:hidden;margin-top:18px}
+.lf div{display:flex;align-items:center;justify-content:center;font-family:Jua,sans-serif;font-size:14px;color:#22223a;border-right:2px solid var(--bg);white-space:nowrap;overflow:hidden}
+.lf .card{background:var(--panel);color:var(--soft)}
+.lf-legend{display:flex;justify-content:space-between;font-size:13px;color:var(--soft);margin-top:6px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;margin-top:20px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+ul.plain{margin:8px 0 0;padding-left:20px}
+ul.plain li{margin:4px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--soft);font-weight:400}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+footer{font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:no-preference){.cut .frame{transition:transform .2s}.cut:hover .frame{transform:translateY(-3px)}}
+</style>
+
+<div class="band"><div class="in">
+  <div class="top">
+    <div>
+      <h1>말랑마을 친구들 · 시즌 1 「말랑마을의 하루」</h1>
+      <p class="soft" style="margin-top:8px;max-width:62ch">아기 동물 여덟 친구가 해 뜰 때부터 잠들 때까지 하루를 보냅니다. 한 화는 10~30초 쇼츠로 따로 올리고, 여덟 화를 순서대로 이으면 아침에서 밤으로 흐르는 약 3분 롱폼이 됩니다.</p>
+    </div>
+    <div class="facts" id="facts"></div>
+  </div>
+  <p class="note-free">이 스토리보드는 이미 만든 캐릭터 보드만 잘라 썼고, 크레딧은 쓰지 않았습니다. 시리즈 이름과 캐릭터 이름은 제안이라 바꾸셔도 됩니다.</p>
+  <nav class="strip" id="strip" aria-label="에피소드 흐름"></nav>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="in">
+  <h2>등장 친구 · 병아리 키 = 1.0</h2>
+  <p class="soft" style="margin-top:6px">아래 그림은 키 비율대로 세웠습니다. 한 장면에는 최대 세 친구까지만 넣습니다. 그보다 많으면 AI가 캐릭터를 섞어 그리기 쉽습니다.</p>
+  <div class="castwrap"><div class="castin">
+  <div class="cast" id="cast" style="margin-top:18px"></div>
+  <div class="names" id="names"></div>
+  </div></div>
+</div></div>
+
+<div class="band" style="background:var(--panel)"><div class="in">
+  <h2>시리즈 공통 규칙</h2>
+  <div class="rules">
+    <div class="rule"><h3>쇼츠 한 편</h3><p>첫 2초는 표정이나 소리가 큰 장면으로 시작합니다. 오프닝 화면 없이 바로 본론에 들어가고, 마지막 컷은 다음 화로 이어지는 단서로 끝냅니다.</p></div>
+    <div class="rule"><h3>컷 단위</h3><p>모든 컷은 5초로 만듭니다. 각 화의 첫 컷은 캐릭터 보드를 참고 이미지로 넣고, 둘째 컷부터는 앞 컷의 마지막 장면을 시작 이미지로 넣어 이어 붙입니다.</p></div>
+    <div class="rule"><h3>말 없는 영상</h3><p>대사 없이 의성어, 효과음, 한두 단어 자막만 씁니다. 자막은 편집할 때 넣어서 영어 등 다른 언어 버전도 쉽게 만들 수 있습니다.</p></div>
+    <div class="rule"><h3>하루의 빛</h3><p>1화 새벽빛에서 8화 달빛까지 화마다 하늘색이 조금씩 바뀝니다. 그래서 롱폼으로 이으면 하루가 흐르는 것처럼 보입니다.</p></div>
+    <div class="rule"><h3>테마곡 하나</h3><p>우쿨렐레와 실로폰으로 된 100BPM 테마곡 하나를 화마다 변주합니다. 같은 키와 박자를 쓰면 롱폼에서 음악이 끊기지 않습니다.</p></div>
+    <div class="rule"><h3>세로로 만들고 가로로 합치기</h3><p>영상은 9:16 세로로 만듭니다. 롱폼은 16:9 화면 가운데에 세로 영상을 놓고, 양옆을 그 화면 하늘색으로 채웁니다.</p></div>
+  </div>
+</div></div>
+
+<div id="eps"></div>
+
+<div class="band" style="background:var(--panel)"><div class="in">
+  <h2>롱폼으로 합치는 순서</h2>
+  <p class="soft" style="margin-top:6px">쇼츠 여덟 편 앞뒤에 제목 화면만 더하면 됩니다. 제목 화면과 화면 전환은 편집 프로그램에서 무료로 만듭니다.</p>
+  <div class="lf" id="lf" aria-label="롱폼 타임라인"></div>
+  <div class="lf-legend"><span>0:00</span><span id="lfEnd"></span></div>
+  <div class="two">
+    <div>
+      <h3>이어 붙이는 방법</h3>
+      <ul class="plain">
+        <li>시작에 시리즈 제목 6초, 화와 화 사이에 화 제목 1.5초, 끝에 "또 만나요" 6초를 넣습니다.</li>
+        <li>각 화의 마지막 끝 장면을 0.5초 멈춰 두면, 다음 화 첫 장면과 자연스럽게 맞물립니다.</li>
+        <li>8화 마지막 장면이 1화 첫 장면(해 뜨는 정원)으로 돌아가서, 롱폼을 반복 재생해도 이어집니다.</li>
+        <li>시즌 2부터는 같은 형식으로 장소를 바꿉니다. 예: 바닷가의 하루, 눈 오는 날.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>나중에 만들 때 드는 비용</h3>
+      <div class="scroll"><table id="cost"></table></div>
+      <p class="soft" style="font-size:13px;margin-top:6px">MAGI-2 5초 컷 하나에 12.5크레딧 기준입니다. 지금은 아무것도 만들지 않았습니다.</p>
+    </div>
+  </div>
+</div></div>
+
+<div class="band"><div class="in"><footer>파일 위치: shorts/storyboard · 캐릭터 보드: shorts/boards</footer></div></div>
+
+<script>
+{
+const C={
+ duck:{n:"삐약이",a:"병아리",h:1.0,img:"cast/duckling.jpg",r:"호기심 많은 리더"},
+ ele:{n:"뿌뿌",a:"코끼리",h:2.0,img:"cast/elephant.jpg",r:"다정한 큰언니, 코 나팔"},
+ bun:{n:"토리",a:"토끼",h:1.5,img:"cast/bunny.jpg",r:"숨바꼭질 대장"},
+ dino:{n:"디디",a:"공룡",h:1.6,img:"cast/dino.jpg",r:"색깔 박사"},
+ snk:{n:"스르",a:"뱀",h:1.0,img:"cast/snake.jpg",r:"수줍은 술래"},
+ lamb:{n:"몽실",a:"양",h:1.4,img:"cast/lamb.jpg",r:"폭신한 낮잠 친구"},
+ cow:{n:"음메",a:"소",h:1.7,img:"cast/cow.jpg",r:"방울 자장가"},
+ pig:{n:"꿀이",a:"돼지",h:1.5,img:"cast/pig.jpg",r:"먹보, 편식쟁이"}};
+const K=Object.keys(C);
+/* sky per time of day: [background, dark text?] */
+const E=[
+ {t:"좋은 아침!",time:"해 뜰 녘",place:"꽃 정원",les:"아침 인사",sky:"linear-gradient(180deg,#ffd9a8,#ffeecf)",dk:0,cuts:[
+  ["삐약이가 입을 크게 벌리고 하품하다 깜짝 놀라 눈을 번쩍 뜬다","하암~?",["duck"],"얼굴 가까이",1],
+  ["삐약이가 잠든 뿌뿌의 귀를 톡톡, 뿌뿌가 코로 나팔을 분다","뿌우우!",["duck","ele"],"둘 다 보이게"],
+  ["나팔 소리에 토리와 몽실이 이불 속에서 기지개를 켠다","기지개 쭈욱",["bun","lamb"],"중간 거리"],
+  ["친구들이 나란히 서서 카메라에 손을 흔든다","좋은 아침!",["duck","ele","bun"],"넓게"]],
+  next:"모두 세면대 쪽으로 총총 걸어간다"},
+ {t:"치카치카 양치",time:"이른 아침",place:"욕실",les:"양치 습관",sky:"linear-gradient(180deg,#bfe6ff,#e9f6ff)",dk:0,cuts:[
+  ["디디가 입을 크게 \"아~\" 벌려 이를 보여준다","아~",["dino"],"입 가까이",1],
+  ["삐약이가 칫솔에 치약을 콩알만큼 짠다","콩알만큼",["duck","dino"],"손 가까이"],
+  ["위아래로 치카치카, 뿌뿌가 코로 물을 뿌려 헹궈준다","치카치카",["dino","ele"],"중간 거리"],
+  ["반짝이는 이로 활짝 웃는다. 그때 배에서 꼬르륵","반짝!",["dino","duck"],"얼굴 가까이"]],
+  next:"꼬르륵 소리가 나는 배를 쓰다듬는다"},
+ {t:"냠냠 아침밥",time:"아침",place:"식탁",les:"골고루 먹기",sky:"linear-gradient(180deg,#9fd8ff,#e2f3ff)",dk:0,cuts:[
+  ["꿀이 배에서 꼬르륵! 꿀이가 배를 잡고 놀란다","꼬르륵!",["pig"],"얼굴 가까이",1],
+  ["음메가 친구들 컵에 우유를 따라준다","우유 쪼르르",["cow","pig"],"식탁 위"],
+  ["꿀이가 접시의 당근을 보고 고개를 젓는다. 몽실이 한입 먹어 보인다","당근 싫어~",["pig","lamb"],"둘 다 보이게"],
+  ["꿀이가 용기 내서 한입, 눈이 동그래진다","어? 맛있다!",["pig"],"얼굴 가까이"],
+  ["빈 그릇을 들고 다 같이 웃는다. 창밖에 무지개가 뜬다","잘 먹었습니다",["pig","cow","lamb"],"넓게"]],
+  next:"창밖 무지개를 손으로 가리킨다"},
+ {t:"무지개 색깔 찾기",time:"한낮",place:"꽃 정원",les:"색깔 배우기",sky:"linear-gradient(180deg,#5ec2ff,#c9ecff)",dk:0,cuts:[
+  ["하늘에 커다란 무지개, 디디가 펄쩍 뛰며 가리킨다","무지개다!",["dino"],"아래에서 올려보기",1],
+  ["디디가 빨간 꽃을 찾아 코를 킁킁","빨강!",["dino"],"꽃 가까이"],
+  ["삐약이가 노란 해바라기 옆에 선다. 둘 다 노랗다","노랑!",["duck"],"중간 거리"],
+  ["스르가 초록 잎 사이로 쏙 나온다","초록!",["snk"],"잎 가까이"],
+  ["토리 코끝에 파란 나비가 앉는다","파랑!",["bun"],"얼굴 가까이"],
+  ["넷이 무지개 앞에서 동시에 점프한다","무지개 완성!",["dino","duck","bun"],"넓게"]],
+  next:"토리가 \"숨바꼭질 하자\" 귀를 쫑긋"},
+ {t:"숨바꼭질",time:"오후",place:"놀이터",les:"규칙 지키며 놀기",sky:"linear-gradient(180deg,#7cc8f5,#dff1ff)",dk:0,cuts:[
+  ["스르가 꼬리로 눈을 가리고 숫자를 센다","하나, 둘, 셋…",["snk"],"얼굴 가까이",1],
+  ["토리가 미끄럼틀 뒤에 숨지만 긴 귀가 삐죽 나와 있다","쉿!",["bun"],"미끄럼틀 옆"],
+  ["꿀이는 덤불 뒤에, 꼬불 꼬리가 보인다","꼼짝 마",["pig"],"덤불 가까이"],
+  ["스르가 귀와 꼬리를 찾아낸다","찾았다!",["snk","bun","pig"],"넓게"],
+  ["셋이 깔깔 웃는다. 손과 발이 흙투성이다","앗, 흙투성이",["bun","pig","snk"],"손 가까이"]],
+  next:"흙 묻은 손을 내려다본다"},
+ {t:"뽀득뽀득 손 씻기",time:"오후",place:"욕실",les:"손 씻기",sky:"linear-gradient(180deg,#a8dcf7,#ecf8ff)",dk:0,cuts:[
+  ["흙투성이 손을 본 토리와 꿀이가 깜짝","더러워!",["bun","pig"],"손 가까이",1],
+  ["비누 거품을 몽글몽글 내며 손을 비빈다","뽀득뽀득",["bun","pig"],"손 가까이"],
+  ["깨끗한 손을 흔들다 둘 다 크게 하품한다","깨끗해!",["bun","pig"],"중간 거리"]],
+  next:"졸린 눈을 비비며 언덕으로 간다"},
+ {t:"구름 낮잠",time:"해 질 녘",place:"잔디 언덕",les:"쉬는 시간",sky:"linear-gradient(180deg,#ffb38a,#ffe0c4)",dk:0,cuts:[
+  ["몽실이 언덕에 폭신하게 눕는다. 구름처럼 보인다","폭신~",["lamb"],"넓게",1],
+  ["토리와 꿀이가 몽실 옆에 기대 눕는다","여기 누워",["lamb","bun","pig"],"위에서 내려보기"],
+  ["하늘의 구름이 토끼, 돼지 모양으로 바뀐다","구름 친구",["lamb"],"하늘"],
+  ["다 같이 눈을 감고 새근새근, 노을이 진다","새근새근",["lamb","bun","pig"],"넓게"]],
+  next:"노을이 지고 첫 별이 뜬다"},
+ {t:"잘 자요 말랑마을",time:"밤",place:"아기 방",les:"잠자리 인사",sky:"linear-gradient(180deg,#26306a,#4a4f9a)",dk:1,cuts:[
+  ["창밖에 둥근 달님과 반딧불이 반짝인다","반짝반짝",["duck"],"창밖 넓게",1],
+  ["음메가 목 방울을 딸랑딸랑 흔들며 자장가를 들려준다","딸랑딸랑",["cow","duck"],"중간 거리"],
+  ["뿌뿌가 코로 친구들 이불을 덮어준다","포근하게",["ele","duck"],"둘 다 보이게"],
+  ["모두 잠들고 하늘에 별 하나가 반짝","잘 자, 내일 또 만나",["ele","cow","duck"],"넓게 → 하늘로"]],
+  next:"다음 날 아침, 1화 해 뜨는 정원으로"}];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dur=e=>e.cuts.length*5;
+const total=E.reduce((a,e)=>a+dur(e),0), ncut=E.reduce((a,e)=>a+e.cuts.length,0);
+const mmss=s=>Math.floor(s/60)+":"+String(Math.round(s%60)).padStart(2,"0");
+const lfLen=6+total+1.5*7+6;
+document.getElementById("facts").innerHTML=[["8화","에피소드"],[mmss(total),"쇼츠 합계"],["약 "+mmss(lfLen),"롱폼 길이"],[ncut+"컷","5초 컷 수"]].map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join("");
+const face=(k,s)=>`<img src="${C[k].img}" alt="${esc(C[k].n)}" width="${s}" height="${s}" loading="lazy">`;
+const uniq=e=>[...new Set(e.cuts.flatMap(c=>c[2]))];
+document.getElementById("strip").innerHTML=E.map((e,i)=>`<a class="stop${e.dk?" dark":""}" href="#ep${i+1}" style="background:${e.sky}">
+ <span class="ep">${i+1}화 · ${esc(e.time)}</span>
+ <span class="tt">${esc(e.t)}</span><span class="dur">${dur(e)}초</span><span class="meta">${esc(e.place)} · ${esc(e.les)}</span>
+ <span class="faces">${uniq(e).map(k=>face(k,52)).join("")}</span></a>`).join("");
+/* cast to scale: tallest (2.0) fills the column */
+const fig=(k)=>`<div class="who"><img src="${C[k].img}" alt="${esc(C[k].a)}" style="width:${Math.round(C[k].h/2*100)}%"></div>`;
+document.getElementById("cast").innerHTML=K.map(fig).join("");
+document.getElementById("names").innerHTML=K.map(k=>`<div><b>${esc(C[k].n)}</b>${esc(C[k].a)} · ${C[k].h.toFixed(1)}<br><i>${esc(C[k].r)}</i></div>`).join("");
+document.getElementById("eps").innerHTML=E.map((e,i)=>`<section class="band epi" id="ep${i+1}"><div class="in">
+ <div class="epi-head"><div class="badge${e.dk?" dark":""}" style="background:${e.sky}">${i+1}화<small>${dur(e)}초</small></div>
+ <div><h2>${esc(e.t)}</h2><p class="sub">${esc(e.time)} · ${esc(e.place)} · 컷 ${e.cuts.length}개</p></div>
+ <span class="lesson">배울 점: ${esc(e.les)}</span></div>
+ <div class="cuts">${e.cuts.map((c,j)=>{const n=c[2].length,s=n>2?56:n>1?70:92;return `<div class="cut">
+  <div class="frame${e.dk?" dark":""}" style="background:${e.sky}">
+   <span class="tc">${j*5}–${j*5+5}초</span>${c[4]?'<span class="hook">첫 2초</span>':""}
+   <div class="cap">${esc(c[1])}</div>
+   <div class="ppl">${c[2].map(k=>face(k,s)).join("")}</div></div>
+  <p class="act">${esc(c[0])}</p>
+  <div class="tech"><span>카메라</span><span>${esc(c[3])}</span><span>넣을 것</span><span>${j?"앞 컷 끝 장면":"보드 "+c[2].map(k=>C[k].n).join(", ")}</span></div></div>`}).join("")}
+  <div class="link"><b>${i<7?(i+2)+"화로":"1화로"}</b>${esc(e.next)}</div></div>
+ </div></section>`).join("");
+/* longform bar */
+const seg=[["시리즈 제목",6,"card"]];
+E.forEach((e,i)=>{if(i)seg.push(["",1.5,"card"]);seg.push([(i+1)+"화",dur(e),"",e.sky])});seg.push(["또 만나요",6,"card"]);
+document.getElementById("lf").innerHTML=seg.map(([t,d,c,bg])=>`<div class="${c}" style="flex:${d};${bg?"background:"+bg:""}" title="${esc(t)} ${d}초">${esc(t)}</div>`).join("");
+document.getElementById("lfEnd").textContent="약 "+mmss(lfLen);
+document.getElementById("cost").innerHTML="<tr><th>구분</th><th>컷</th><th>크레딧</th></tr>"+E.map((e,i)=>`<tr><td>${i+1}화 ${esc(e.t)}</td><td class="n">${e.cuts.length}</td><td class="n">${(e.cuts.length*12.5).toFixed(1)}</td></tr>`).join("")+`<tr><td><b>시즌 전체</b></td><td class="n"><b>${ncut}</b></td><td class="n"><b>${(ncut*12.5).toFixed(1)}</b></td></tr>`;
+}
+</script>
