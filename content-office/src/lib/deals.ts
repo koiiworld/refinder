@@ -647,16 +647,18 @@ export async function insightsReport(day = kstDay()) {
   if (acc.followers_count !== undefined) lines.push(`팔로워 ${won(acc.followers_count)}명`);
   lines.push("");
   if (!rows.length) lines.push("최근 7일 글이 없어요.");
+  // 11/30 사용자 지시: 잘된 글·못된 글 TOP 10만 보여주기
+  const name = (r: { p: PostLog }) => r.p.first.replace(/\s*\[광고\]\s*/, " ").trim().slice(0, 34);
+  const fmt = (r: { p: PostLog; m: Metrics; dv: number }, i: number) =>
+    `${i + 1}. ${name(r)}${/\[광고\]/.test(r.p.first) ? " [광고]" : ""}\n   조회 ${won(r.m.views ?? 0)}${r.dv > 0 ? ` (+${won(r.dv)})` : ""} · 좋아요 ${r.m.likes ?? 0} · 댓글 ${r.m.replies ?? 0}`;
+  const totalViews = rows.reduce((a, r) => a + (r.m.views ?? 0), 0);
+  const newViews = rows.reduce((a, r) => a + Math.max(0, r.dv), 0);
+  if (rows.length) lines.push(`최근 7일 글 ${rows.length}개 · 조회 ${won(totalViews)}${newViews ? ` (어제보다 +${won(newViews)})` : ""}`, "");
   rows.sort((a, b) => (b.m.views ?? 0) - (a.m.views ?? 0));
-  rows.forEach((r, i) => {
-    const m = r.m;
-    lines.push(`${i + 1}. ${r.p.first.replace(/\s*\[광고\]\s*/, " ").trim().slice(0, 40)}`);
-    lines.push(`   조회 ${won(m.views ?? 0)}${r.dv > 0 ? ` (+${won(r.dv)})` : ""} · 좋아요 ${m.likes ?? 0} · 댓글 ${m.replies ?? 0} · 리포스트 ${m.reposts ?? 0} · 공유 ${m.shares ?? 0}`);
-  });
-  if (rows.length >= 2) {
-    const top = rows[0], low = rows[rows.length - 1];
-    lines.push("", `👍 가장 많이 본 첫 줄: "${top.p.first.replace(/\s*\[광고\]\s*/, " ").trim().slice(0, 40)}"`, `👎 가장 적게 본 첫 줄: "${low.p.first.replace(/\s*\[광고\]\s*/, " ").trim().slice(0, 40)}"`);
-  }
+  if (rows.length) lines.push("👍 잘된 글 TOP 10", ...rows.slice(0, 10).map(fmt), "");
+  // 못된 글은 올린 지 12시간 넘은 것만 (막 올린 글은 아직 숫자가 안 쌓임)
+  const old = rows.filter((r) => Date.now() - Date.parse(r.p.at) > 12 * 3600_000).sort((a, b) => (a.m.views ?? 0) - (b.m.views ?? 0));
+  if (old.length) lines.push("👎 못된 글 TOP 10 (올린 지 12시간 지난 글)", ...old.slice(0, 10).map(fmt));
   lines.push("", "※ 댓글 수는 우리 계정이 단 댓글을 뺀 숫자예요.");
   return lines.join("\n");
 }
