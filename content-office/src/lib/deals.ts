@@ -334,9 +334,31 @@ export async function runDaily(day = kstDay(), force = false) {
 }
 
 /** 서버 작업자가 5분마다 호출: Render 에서만, 한국 시간 08:10 이후 하루 1번 */
+/** 그날 예약 글이 다 올라가면 '게시 마감 보고' 한 번 (12/2 사용자 지시: 마감 후 + 아침, 하루 2번) */
+export async function nightTick(now = new Date()) {
+  const q = await queueList();
+  // 전날 몫은 자정 넘어 끝난 경우만 (새벽 2시 전까지). 배포 직후 지난 날짜 보고가 튀어나오지 않게
+  const backs = kstNow(now).getUTCHours() < 2 ? [0, 1] : [0];
+  for (const back of backs) {
+    const day = kstDay(new Date(now.getTime() - back * 86400_000));
+    const items = q.filter((x) => kstDay(new Date(x.at)) === day);
+    if (!items.length || items.some((x) => x.status === "wait")) continue;
+    const last = Math.max(...items.map((x) => Date.parse(x.at)));
+    if (now.getTime() - last < 10 * 60_000) continue; // 마지막 글 올라가고 10분 뒤
+    if (!(await claim(`deals_night:${day}`))) continue;
+    try {
+      const body = await insightsReport(day);
+      await report(`🌙 ${day.slice(4, 6)}/${day.slice(6)} 게시 마감 보고 (오늘 ${items.filter((x) => x.status === "posted").length}개 게시)\n\n${body}`, false);
+    } catch (e) {
+      await setSetting(`deals_night:${day}`, { at: new Date().toISOString(), error: (e as Error).message });
+    }
+  }
+}
+
 export async function dealsTick(now = new Date()) {
   if (!process.env.RENDER && process.env.DEALS_RUN_HERE !== "1") return;
   if (!coupangConnected() || !process.env.REPORT_TELEGRAM_BOT_TOKEN?.trim()) return;
+  await nightTick(now).catch(() => {});
   if (kstNow(now).toISOString().slice(11, 16) < DAILY_HM) return;
   const day = kstDay(now);
   if (!(await claim(`deals_daily:${day}`))) return;
@@ -665,7 +687,7 @@ export async function insightsReport(day = kstDay()) {
     `${i + 1}. ${name(r)}${/\[광고\]/.test(r.p.first) ? " [광고]" : ""}\n   조회 ${won(r.m.views ?? 0)}${r.dv > 0 ? ` (+${won(r.dv)})` : ""} · 좋아요 ${r.m.likes ?? 0} · 댓글 ${r.m.replies ?? 0}`;
   const totalViews = rows.reduce((a, r) => a + (r.m.views ?? 0), 0);
   const newViews = rows.reduce((a, r) => a + Math.max(0, r.dv), 0);
-  if (rows.length) lines.push(`최근 7일 글 ${rows.length}개 · 조회 ${won(totalViews)}${newViews ? ` (어제보다 +${won(newViews)})` : ""}`, "");
+  if (rows.length) lines.push(`최근 7일 글 ${rows.length}개 · 조회 ${won(totalViews)}${newViews ? ` (지난 보고보다 +${won(newViews)})` : ""}`, "");
   rows.sort((a, b) => (b.m.views ?? 0) - (a.m.views ?? 0));
   if (rows.length) lines.push("👍 잘된 글 TOP 10", ...rows.slice(0, 10).map(fmt), "");
   // 못된 글은 올린 지 12시간 넘은 것만 (막 올린 글은 아직 숫자가 안 쌓임)
