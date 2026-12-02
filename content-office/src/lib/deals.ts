@@ -586,7 +586,14 @@ export async function replyDraftReport(now = new Date()) {
   const last = (await getSetting<{ at: string }>("deals_reply_draft_report"))?.at;
   if (last && now.getTime() - Date.parse(last) < 60 * 60_000) return;
   const lines = [`💬 답글 초안 ${fresh.length}개 (검수 후 게시)`, ""];
-  for (const d of fresh.slice(0, 15)) lines.push(`${d.did}. @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`, `→ ${d.answer}`, ...(d.warn ? [`⚠️ 확인 필요: ${d.warn}`] : []), "");
+  const posts = new Map(((await getSetting<PostLog[]>("deals_threads_log")) ?? []).map((x) => [x.id, x.first]));
+  for (const d of fresh.slice(0, 15)) lines.push(
+    `${d.did}. 📝 원글: ${(posts.get(d.post) ?? "(원글 정보 없음)").replace(/\s*\[광고\]\s*/, " ").trim().slice(0, 40)}`,
+    `💬 @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`,
+    `→ ${d.answer}`,
+    ...(d.warn ? [`⚠️ 확인 필요: ${d.warn}`] : []),
+    "",
+  );
   const n = fresh[0].did, n2 = fresh[1]?.did;
   lines.push(
     "이렇게 답장해 주세요 👇",
