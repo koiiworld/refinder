@@ -387,7 +387,7 @@ async function threadsGet(path: string, params: Record<string, string>) {
 async function geminiJson(system: string, user: string) {
   const key = process.env.GOOGLE_AI_TEXT_API_KEY?.trim();
   if (!key) throw new Error("무료 Gemini 키(GOOGLE_AI_TEXT_API_KEY)가 없어요.");
-  for (const model of ["gemini-3.5-flash", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite"]) {
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", signal: AbortSignal.timeout(60_000),
@@ -399,6 +399,7 @@ async function geminiJson(system: string, user: string) {
       const m = txt.match(/\{[\s\S]*\}/);
       if (res.ok && m) return JSON.parse(m[0]) as Record<string, unknown>;
     } catch { /* 다음 모델 */ }
+    await sleep(8000); // 무료 한도에 걸렸을 수 있어 잠깐 쉬고 다시
   }
   throw new Error("Gemini 답을 받지 못했어요.");
 }
@@ -487,7 +488,11 @@ export async function replyTick(now = new Date()) {
           }
           const problems = a2.action === "reply" ? checkReply(answer, post.body ?? "") : [`2차: ${a2.reason ?? "skip"}`];
           if (a2.action === "reply" && speechLevel(answer) !== tone) problems.push(`말투 불일치 (댓글 ${tone}, 답글 ${speechLevel(answer)})`);
-          if (problems.length) entry.reason = problems.join(" / ");
+          if (problems.length && a2.action === "reply" && answer) {
+            // 규칙에 걸려도 버리지 않고 '확인 필요' 표시를 붙여 초안으로 → 사용자가 고쳐서 게시
+            await addReplyDraft({ post: post.id, comment: c.id, user: c.username ?? "", text: c.text.slice(0, 300), answer, warn: problems.join(" / ") });
+            entry.reason = `초안 저장 (확인 필요: ${problems.join(" / ")})`; entry.answer = answer; tick++;
+          } else if (problems.length) entry.reason = problems.join(" / ");
           else {
             // 바로 올리지 않고 초안으로 저장 → 텔레그램으로 검수 받은 뒤 게시 (11/30 사용자 지시)
             await addReplyDraft({ post: post.id, comment: c.id, user: c.username ?? "", text: c.text.slice(0, 300), answer });
@@ -496,6 +501,10 @@ export async function replyTick(now = new Date()) {
         }
       } catch (e) {
         entry.action = "error"; entry.reason = (e as Error).message.slice(0, 200);
+        // AI 오류는 다음 확인 때 다시 시도 (최대 3번)
+        const tries = log.filter((l) => l.comment === c.id && l.action === "error").length + 1;
+        if (tries < 3) delete handled[c.id];
+        entry.reason += ` (${tries}/3번째 시도)`;
       }
       log.unshift(entry);
     }
@@ -505,7 +514,7 @@ export async function replyTick(now = new Date()) {
 }
 
 // ---------- 답글 초안 (검수 후 게시) ----------
-type ReplyDraft = { did: number; at: string; post: string; comment: string; user: string; text: string; answer: string; status: "pending" | "posted" | "dropped" | "error"; reportedAt?: string; err?: string };
+type ReplyDraft = { did: number; at: string; post: string; comment: string; user: string; text: string; answer: string; warn?: string; status: "pending" | "posted" | "dropped" | "error"; reportedAt?: string; err?: string };
 
 async function draftList() {
   return (await getSetting<ReplyDraft[]>("deals_reply_drafts")) ?? [];
@@ -555,7 +564,7 @@ export async function replyDraftReport(now = new Date()) {
   const last = (await getSetting<{ at: string }>("deals_reply_draft_report"))?.at;
   if (last && now.getTime() - Date.parse(last) < 60 * 60_000) return;
   const lines = [`💬 답글 초안 ${fresh.length}개 (검수 후 게시)`, ""];
-  for (const d of fresh.slice(0, 15)) lines.push(`${d.did}. @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`, `→ ${d.answer}`, "");
+  for (const d of fresh.slice(0, 15)) lines.push(`${d.did}. @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`, `→ ${d.answer}`, ...(d.warn ? [`⚠️ 확인 필요: ${d.warn}`] : []), "");
   const n = fresh[0].did, n2 = fresh[1]?.did;
   lines.push(
     "이렇게 답장해 주세요 👇",
@@ -603,10 +612,13 @@ export async function replySummary(day: string) {
   const log = (await getSetting<ReplyLog[]>("deals_reply_log")) ?? [];
   const y = log.filter((l) => kstDay(new Date(l.at)) === day);
   if (!y.length) return "";
-  const replied = y.filter((l) => l.action === "replied");
-  const check = y.filter((l) => l.action !== "replied");
-  const lines = [`💬 ${day.slice(4, 6)}/${day.slice(6)} 댓글: 답글 ${replied.length}개 · 확인 필요 ${check.length}개`];
-  for (const l of check.slice(0, 10)) lines.push(`- @${l.user}: ${l.text.slice(0, 60)} → ${l.reason ?? l.action}`);
+  const posted = y.filter((l) => l.action === "replied").length;
+  const pending = (await draftList()).filter((d) => d.status === "pending").length;
+  // 초안으로 넘어간 건 '안 달림'이 아님 → 정말 못 만든 것만 따로
+  const failed = y.filter((l) => l.action !== "replied" && !String(l.reason ?? "").startsWith("초안 저장") && !String(l.reason ?? "").startsWith("키워드 링크 답글 초안") && !/\(1\/3|\(2\/3/.test(String(l.reason ?? "")));
+  const lines = [`💬 ${day.slice(4, 6)}/${day.slice(6)} 댓글 답글: 게시 ${posted}개 · 검수 대기 ${pending}개 · 못 만듦 ${failed.length}개`];
+  for (const l of failed.slice(0, 10)) lines.push(`- @${l.user}: ${l.text.replace(/\s+/g, " ").slice(0, 50)} → ${l.reason ?? l.action}`);
+  if (pending) lines.push("", "검수 대기 답글은 '답글 게시'로 올릴 수 있어요.");
   return lines.join("\n");
 }
 
