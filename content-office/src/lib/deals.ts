@@ -584,12 +584,19 @@ export async function replyDraftReport(now = new Date()) {
   const fresh = list.filter((d) => d.status === "pending" && !d.reportedAt);
   if (!fresh.length) return;
   const last = (await getSetting<{ at: string }>("deals_reply_draft_report"))?.at;
-  if (last && now.getTime() - Date.parse(last) < 60 * 60_000) return;
-  const lines = [`💬 답글 초안 ${fresh.length}개 (검수 후 게시)`, ""];
-  const posts = new Map(((await getSetting<PostLog[]>("deals_threads_log")) ?? []).map((x) => [x.id, x.first]));
-  for (const d of fresh.slice(0, 15)) lines.push(
-    `${d.did}. 📝 원글: ${(posts.get(d.post) ?? "(원글 정보 없음)").replace(/\s*\[광고\]\s*/, " ").trim().slice(0, 40)}`,
-    `💬 @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 70)}`,
+  const leftover = list.some((d) => d.status === "pending" && d.reportedAt) && (await getSetting<{ more?: boolean }>("deals_reply_draft_report"))?.more;
+  if (last && now.getTime() - Date.parse(last) < (leftover ? 2 : 60) * 60_000) return;
+  const total = fresh.length;
+  const lines = [`💬 답글 초안 ${Math.min(total, 6)}개${total > 6 ? ` (나머지 ${total - 6}개는 다음 메시지로)` : ""} · 검수 후 게시`, ""];
+  // 12/2 사용자 지시: 원글 전체를 같이 보여주기 (텔레그램 글자 수 한도 때문에 한 번에 6개까지)
+  const posts = new Map(((await getSetting<PostLog[]>("deals_threads_log")) ?? []).map((x) => [x.id, x.body ?? x.first]));
+  fresh.splice(6);
+  for (const d of fresh) lines.push(
+    `━━━━━━━━`,
+    `${d.did}번`,
+    `📝 원글:\n${(posts.get(d.post) ?? "(원글 정보 없음)").replace(/\s*#자취\s*$/, "").trim().slice(0, 350)}`,
+    "",
+    `💬 @${d.user}: ${d.text.replace(/\s+/g, " ").slice(0, 200)}`,
     `→ ${d.answer}`,
     ...(d.warn ? [`⚠️ 확인 필요: ${d.warn}`] : []),
     "",
@@ -603,9 +610,9 @@ export async function replyDraftReport(now = new Date()) {
     `✏️ 고쳐서 올리기 → 답글 ${n}: 고친 문장`,
   );
   await report(lines.join("\n"), false);
-  for (const d of fresh.slice(0, 15)) d.reportedAt = now.toISOString();
+  for (const d of fresh) d.reportedAt = now.toISOString();
   await setSetting("deals_reply_drafts", list);
-  await setSetting("deals_reply_draft_report", { at: now.toISOString() });
+  await setSetting("deals_reply_draft_report", { at: now.toISOString(), more: total > 6 });
 }
 
 /** 텔레그램 '답글 …' 명령 처리 (다른 메시지는 건드리지 않음, 읽음 처리도 안 함) */
@@ -623,7 +630,9 @@ export async function replyCommandTick() {
     else if (/빼|삭제|취소/.test(t)) done = await postReplyDrafts([], {}, (t.match(/\d+/g) ?? []).map(Number));
     else if (/게시|올려|ㄱ/.test(t)) {
       const nums = (t.match(/\d+/g) ?? []).map(Number);
-      done = await postReplyDrafts(nums.length ? nums : undefined);
+      // '답글 게시'(번호 없음)는 텔레그램으로 보여준 초안만 올림 (아직 안 보여준 건 X)
+      const shown = (await draftList()).filter((d) => d.status === "pending" && d.reportedAt).map((d) => d.did);
+      done = await postReplyDrafts(nums.length ? nums : shown);
     } else continue;
     out.push(...done.map((x) => `${x.did}번 ${x.ok ? "처리됨" : "실패: " + x.err}`));
   }
