@@ -482,8 +482,14 @@ export async function replyTick(now = new Date()) {
   let tick = 0;
   const me = (await threadsGet("/me", { fields: "username" })).username as string | undefined;
   for (const post of posts) {
-    const d = await threadsGet(`/${post.id}/replies`, { fields: "id,text,username,timestamp", reverse: "false" }).catch(() => ({ data: [] }));
-    for (const c of (d.data ?? []) as { id: string; text?: string; username?: string }[]) {
+    // 12/3: 우리 답글에 다시 달린 답(대댓글)도 놓치지 않도록 전체 대화를 봄
+    const d = await threadsGet(`/${post.id}/conversation`, { fields: "id,text,username,timestamp,replied_to", limit: "100", reverse: "false" }).catch(() => ({ data: [] }));
+    const all = (d.data ?? []) as { id: string; text?: string; username?: string; replied_to?: { id: string } }[];
+    const byId = new Map(all.map((x) => [x.id, x]));
+    for (const c of all) {
+      const parent = c.replied_to?.id && c.replied_to.id !== post.id ? byId.get(c.replied_to.id) : undefined;
+      // 남들끼리 주고받은 대화는 건너뜀 (우리 글에 단 댓글 + 우리 답글에 단 답만)
+      if (c.replied_to?.id && c.replied_to.id !== post.id && (!parent || parent.username !== me)) continue;
       if (handled[c.id] || c.id === post.replyId || c.username === me || !c.text?.trim()) continue;
       if (tick >= REPLY_MAX_TICK || todayCount >= REPLY_MAX_DAY) break;
       handled[c.id] = new Date().toISOString();
@@ -499,7 +505,7 @@ export async function replyTick(now = new Date()) {
           continue;
         }
         const recent = log.filter((l) => l.action === "replied" && l.answer && l.answer !== post.kwReply).slice(0, 8).map((l) => `- ${l.answer}`).join("\n");
-        const ctx = `POST:\n${post.body}\n\nCOMMENT (@${c.username}):\n${c.text}\n\nRECENT (최근 보낸 답글, 시작 말 겹치지 말 것):\n${recent || "(없음)"}`;
+        const ctx = `POST:\n${post.body}\n\n${parent ? `OUR PREVIOUS REPLY (이 댓글은 우리 답글에 다시 단 답임):\n${parent.text}\n\n` : ""}COMMENT (@${c.username}):\n${c.text}\n\nRECENT (최근 보낸 답글, 시작 말 겹치지 말 것):\n${recent || "(없음)"}`;
         // 말투는 코드로 정함 (AI 판단이 자꾸 틀려서): 댓글에 존댓말 어미가 있으면 존댓말, 없으면 반말
         const tone = speechLevel(c.text);
         const toneCtx = `${ctx}\n\nTONE: 반드시 ${tone}로만 답할 것 (댓글 단 사람이 ${tone}를 씀). ${tone === "존댓말" ? "모든 문장을 ~요/~죠/~네요 등 존댓말로 끝낼 것" : "~요, ~습니다 같은 존댓말 어미를 절대 쓰지 말 것"}`;
