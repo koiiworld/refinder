@@ -6,6 +6,7 @@ import {Outro} from './slides/Outro';
 import {Product} from './slides/Product';
 import {PhotoSlide} from './photo/PhotoSlide';
 import {InfoCard} from './info/InfoCard';
+import {AdVideo} from './ad/AdVideo';
 
 // 인스타그램 세로 캐러셀 4:5 (1080x1350)
 const W = 1080;
@@ -15,6 +16,16 @@ const FPS = 30;
 export const RemotionRoot: React.FC = () => {
   return (
     <>
+    {/* 쿠파용 세로 영상 (광고 표시 상시) */}
+    <Composition
+      id="AdVideo"
+      component={AdVideo}
+      durationInFrames={330}
+      fps={FPS}
+      width={1080}
+      height={1920}
+      defaultProps={{account: 'koi._.world', hookSmall: '대파 냉장고에', hookBig: '그냥 넣지\n마세요', scene: ['라면 끓이려고 열었는데', '대파가 흐물흐물', '결국 반은 버림'], photo: 'products/pa.jpg', productLine: '대파 길이 그대로 눕혀 넣는 긴 파통', tips: ['뿌리 자르기', '물기 닦기', '키친타월 깔기'], end: '보관법이랑 링크는\n댓글에 👇'}}
+    />
     {/* 인스타 정보형 카드뉴스 (정지 이미지). posts/info-*.json → render-info.mjs */}
     <Composition
       id="InfoCard"
