@@ -381,9 +381,13 @@ export function agentAllowed(header: string | null) {
 /** 자동 답글용 원글 기록 채우기 (기록에 본문이 없는 예전 글) */
 export async function attachPostLog(id: string, body: string, reply: string, replyId?: string) {
   const log = (await getSetting<PostLog[]>("deals_threads_log")) ?? [];
-  const p = log.find((x) => x.id === id);
-  if (!p) throw new Error("그 글의 게시 기록이 없어요.");
   if (!body.trim()) throw new Error("본문이 비어 있어요.");
+  let p = log.find((x) => x.id === id);
+  if (!p) {
+    // 앱 밖에서(영상 등) 직접 올린 글도 기록에 추가 → 인사이트·답글 대상에 포함
+    p = { at: new Date().toISOString(), id, first: body.split("\n")[0].slice(0, 80) };
+    log.unshift(p);
+  }
   Object.assign(p, { body: body.trim(), reply: reply.trim(), replyId: replyId ?? p.replyId ?? null });
   await setSetting("deals_threads_log", log);
   return { id, first: p.first };
