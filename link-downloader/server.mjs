@@ -74,7 +74,7 @@ async function download(job) {
   const base = [
     "--no-playlist", "--no-warnings", "--no-progress", "-j", "--no-simulate", "--retries", "2", "--extractor-retries", "1", "--socket-timeout", "20",
     // 화질: 짧은 변 기준 1080까지 (세로 영상도 같은 기준), mp4 먼저. 크기를 알 수 없는 초대형 원본 파일은 뒤로 밀림
-    "-S", "res:1080,ext:mp4:m4a",
+    "-S", "res:1080,vcodec:h264,acodec:aac,ext:mp4:m4a",
     "--merge-output-format", "mp4", "--ffmpeg-location", ffmpegPath(), "--max-filesize", MAX_SIZE, "-o", "src.%(ext)s",
   ];
   let r = await run(ytdlpPath(), [...base, job.url], job.dir);
@@ -150,10 +150,24 @@ async function download(job) {
     return;
   }
   job.title = safeName(title) || new URL(job.url).hostname;
-  job.file = path.join(job.dir, src);
+  job.file = path.join(job.dir, await playable(job, src));
   job.size = fs.statSync(job.file).size;
   job.status = "ready";
   job.message = "";
+}
+
+/** 아이폰·맥이 못 트는 형식(VP9·AV1 등)이면 어디서나 틀어지는 형식(H.264 + AAC, mp4)으로 바꿈 → 쓸 파일 이름 */
+async function playable(job, src) {
+  const info = (await run(ffmpegPath(), ["-hide_banner", "-i", src], job.dir, 30_000)).err;
+  const v = /Video: (\w+)/.exec(info)?.[1], a = /Audio: (\w+)/.exec(info)?.[1];
+  if (!v || (/^(h264|hevc)$/.test(v) && /\.(mp4|m4v|mov)$/i.test(src) && (!a || /^(aac|mp3)$/.test(a)))) return src;
+  job.message = "어디서나 틀어지는 형식으로 바꾸는 중…";
+  const out = "src-h264.mp4";
+  const r = await run(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", /^h264$/.test(v) ? "copy" : "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", a && /^(aac|mp3)$/.test(a) ? "copy" : "aac", "-b:a", "160k", "-movflags", "+faststart", out], job.dir);
+  if (r.code !== 0 || !fs.existsSync(path.join(job.dir, out))) return src; // 못 바꾸면 받은 그대로
+  fs.rmSync(path.join(job.dir, src), { force: true });
+  fs.renameSync(path.join(job.dir, out), path.join(job.dir, "src.mp4"));
+  return "src.mp4";
 }
 
 /** ffmpeg 출력에서 길이·해상도·소리 유무 읽기 */
