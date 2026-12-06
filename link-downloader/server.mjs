@@ -150,24 +150,42 @@ async function download(job) {
     return;
   }
   job.title = safeName(title) || new URL(job.url).hostname;
-  job.file = path.join(job.dir, await playable(job, src));
+  job.file = path.join(job.dir, await playable(job, src, (out) => run(ytdlpPath(), [...base, "-f", "b", "-o", out, job.url], job.dir)));
   job.size = fs.statSync(job.file).size;
   job.status = "ready";
   job.message = "";
 }
 
-/** 아이폰·맥이 못 트는 형식(VP9·AV1 등)이면 어디서나 틀어지는 형식(H.264 + AAC, mp4)으로 바꿈 → 쓸 파일 이름 */
-async function playable(job, src) {
-  const info = (await run(ffmpegPath(), ["-hide_banner", "-i", src], job.dir, 30_000)).err;
-  const v = /Video: (\w+)/.exec(info)?.[1], a = /Audio: (\w+)/.exec(info)?.[1];
-  if (!v || (/^(h264|hevc)$/.test(v) && /\.(mp4|m4v|mov)$/i.test(src) && (!a || /^(aac|mp3)$/.test(a)))) return src;
+/** 아이폰·맥이 못 트는 형식(VP9·AV1 등)이면 어디서나 틀어지는 형식(H.264 + AAC, mp4)으로 → 쓸 파일 이름 */
+const codecs = async (dir, f) => {
+  const info = (await run(ffmpegPath(), ["-hide_banner", "-i", f], dir, 30_000)).err;
+  return { v: /Video: (\w+)/.exec(info)?.[1], a: /Audio: (\w+)/.exec(info)?.[1] };
+};
+const plays = (f, { v, a }) => /^(h264|hevc)$/.test(v ?? "") && /\.(mp4|m4v|mov)$/i.test(f) && (!a || /^(aac|mp3)$/.test(a));
+async function playable(job, src, refetch) {
+  const c = await codecs(job.dir, src);
+  if (!c.v || plays(src, c)) return src;
+  const swap = (f) => {
+    fs.rmSync(path.join(job.dir, src), { force: true });
+    fs.renameSync(path.join(job.dir, f), path.join(job.dir, "src.mp4"));
+    return "src.mp4";
+  };
+  // 1) 같은 영상의 '한 파일짜리' 판은 보통 H.264 라서 그걸로 다시 받음 (바꾸는 작업 없이 빠름 · 인스타는 720p)
+  job.message = "아이폰에서도 틀어지는 형식으로 다시 받는 중…";
+  const alt = (await refetch("alt.%(ext)s")).code === 0 ? fs.readdirSync(job.dir).find((f) => /^alt\./.test(f)) : undefined;
+  if (alt && plays(alt, await codecs(job.dir, alt))) return swap(alt);
+  for (const f of fs.readdirSync(job.dir)) if (/^alt\./.test(f)) fs.rmSync(path.join(job.dir, f), { force: true });
+  // 2) 그런 판이 없으면 직접 바꿈. 인터넷 서버는 메모리가 작아서 가볍게(720p·한 줄 작업)
   job.message = "어디서나 틀어지는 형식으로 바꾸는 중…";
-  const out = "src-h264.mp4";
-  const r = await run(ffmpegPath(), ["-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", /^h264$/.test(v) ? "copy" : "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", a && /^(aac|mp3)$/.test(a) ? "copy" : "aac", "-b:a", "160k", "-movflags", "+faststart", out], job.dir);
+  const small = !!process.env.RENDER;
+  const out = "conv.mp4";
+  const r = await run(ffmpegPath(), [
+    "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map", "0:v:0", "-map", "0:a:0?",
+    ...(small ? ["-vf", "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'", "-threads", "1", "-preset", "ultrafast", "-crf", "23"] : ["-preset", "veryfast", "-crf", "20"]),
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out,
+  ], job.dir);
   if (r.code !== 0 || !fs.existsSync(path.join(job.dir, out))) return src; // 못 바꾸면 받은 그대로
-  fs.rmSync(path.join(job.dir, src), { force: true });
-  fs.renameSync(path.join(job.dir, out), path.join(job.dir, "src.mp4"));
-  return "src.mp4";
+  return swap(out);
 }
 
 /** ffmpeg 출력에서 길이·해상도·소리 유무 읽기 */
