@@ -2,6 +2,12 @@
 
 다른 AI 코딩 도구(Codex 등)가 이어서 작업할 때 **가장 먼저 읽을 문서**입니다. 기준 날짜: 2026-11-06. **파일 찾기는 `CODEMAP.md`(자동 생성: `node scripts/codemap.mjs`)를 먼저 보세요.**
 
+### 📉 Supabase 데이터 전송량 줄이기 (2026-12-12, 브랜치 `claude/supabase-egress`, 아직 배포 전)
+- 배경: Supabase 무료 한도(전송량 월 5GB)를 넘었다는 메일(11-27), 12-27부터 제한될 수 있음. 사용자 결정: Pro(월 $25 (₩37,500)) 대신 코드 수정 먼저.
+- `img-cache.ts`: `getGeneratedImage` 가 처음 꺼낸 사진을 서버 임시 폴더(`os.tmpdir()/co-img-cache`, 최대 200MB, 오래된 것부터 지움)에 보관 → 블로그 독자가 `/api/img/<id>` 를 볼 때마다 DB에서 꺼내던 것을 서버당 한 번으로. `/api/img` 는 ETag(`"<id>"`) + If-None-Match → 304(DB 안 엶). 사진 있는지 확인은 `generatedImageExists`(파일 안 꺼냄). `jobs.ts`·`reels.ts` 의 직접 SELECT 도 같은 함수로.
+- `jobs.ts`: 일이 없으면 작업 확인을 15초마다(`IDLE_POLL_MS`), 작업이 있었으면 2분 동안 예전처럼 1.5초. 이 서버에서 넣은 작업은 `tick(true)` 로 바로 시작.
+- 미확인: 실제 Supabase 사용량 화면(어느 항목이 큰지), 격리 테스트(의존성 설치 없이 문법 확인·캐시 단위 시험만 함).
+
 ### 📹 현장 숏폼 `/shoots` (2026-11-27, 1차)
 - 흐름: 찍은 클립 여러 개 + 촬영 종류 + 메모 올리기 → 맥 작업 `shoot_analyze`(클립마다 받아쓰기·장면 사진 최대 10장 → 무료 Gemini `reelstudy` 단계가 사진을 보고 글로 정리) → 작업 `shoot_script`(새 단계 `shootscript`, 기본 Claude Opus 5.5 · 설정 단계별 AI에서 교체 가능) → 상태 `review` + 텔레그램 알림(링크) → 화면에서 후킹 고르기·컷 구간/자막 고치기·AI 수정 요청 → 승인 → `scriptToDoc` 으로 릴스 편집 문서 → 기존 `reel_render` → 끝나면 `shootRenderDone` 이 완성 알림.
 - 파일: `shoot-types.ts`(촬영 종류 `SHOOT_KINDS`·`cleanScript`·`scriptToDoc`, 화면·서버 공용), `shoots.ts`, `/api/shoots`, `app/shoots/*`. 표 `shoots`, 휴지통 접두사 `shoot_`.

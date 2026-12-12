@@ -1,6 +1,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import { q, q1, newId } from "./db";
+import { readCachedImage, writeCachedImage } from "./img-cache";
 
 /**
  * ChatGPT(OpenAI Images API)·Gemini(이미지 출력) 로 바로 생성 → DB에 저장 → /api/img/<아이디> 로 공개
@@ -110,6 +111,17 @@ async function logRun(input: { projectId: string; blogId?: string | null }, prov
   }
 }
 
+/** 사진 꺼내기: 서버 임시 폴더에 있으면 그걸 쓰고, 없으면 DB에서 꺼내 보관 (Supabase 데이터 전송량 줄이기 — img-cache.ts) */
 export async function getGeneratedImage(id: string) {
-  return q1<{ mime: string; data: Buffer | Uint8Array; provider: string }>("SELECT mime, data, provider FROM generated_images WHERE id=$1", [id]);
+  const cached = await readCachedImage(id);
+  if (cached) return cached;
+  const row = await q1<{ mime: string; data: Buffer | Uint8Array; provider: string }>("SELECT mime, data, provider FROM generated_images WHERE id=$1", [id]);
+  if (row) await writeCachedImage(id, row);
+  return row;
+}
+
+/** 사진이 있는지만 확인 (사진 파일 자체는 꺼내지 않음) */
+export async function generatedImageExists(id: string) {
+  if (await readCachedImage(id)) return true;
+  return !!(await q1<{ ok: number }>("SELECT 1 AS ok FROM generated_images WHERE id=$1", [id]));
 }

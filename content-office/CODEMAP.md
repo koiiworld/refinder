@@ -46,11 +46,12 @@
 | `ig-api.ts` | 📊 인스타그램 API (Instagram 로그인 방식, 프로페셔널 계정) | igConnected, IgProfile, IgPost, IgDay, IgDashboard, syncInstagram, igDashboard, igDailyTick |
 | `ig-ops-types.ts` | 📱 인스타 운영 도구 (화면·서버 공용 정의) | IG_TOOLS, IgTool, isIgTool, HOOKS, PROFILE_RUBRIC, ViralRow, median, parseViralRows … |
 | `ig-ops.ts` | 📱 인스타 운영: 릴스 대본 · 댓글 답글 · 프로필 점수 · 주간 계획 · 잘 된 영상 찾기 | IgRun, getVoice, saveVoice, listIgRuns, runIgTool |
-| `image-gen.ts` | ChatGPT(OpenAI Images API)·Gemini(이미지 출력) 로 바로 생성 → DB에 저장 → /api/img/<아이디> 로 공개 | ImageGenError, generateDirect, getGeneratedImage |
+| `image-gen.ts` | ChatGPT(OpenAI Images API)·Gemini(이미지 출력) 로 바로 생성 → DB에 저장 → /api/img/<아이디> 로 공개 | ImageGenError, generateDirect, getGeneratedImage, generatedImageExists |
 | `image-models.ts` | refs: 레퍼런스 이미지를 몇 장까지 받는지 (0 = 못 받음, 스타일 문구만 반영) · soul: Higgsfield Soul ID(내 캐릭터) 사용 가능 | ImageModel, IMAGE_MODELS, IMAGE_PROVIDER_NAMES, imageModel |
 | `image-plan.ts` | 🎨 이미지 기획 (글을 다 쓴 뒤, 이미지 만들기 전에 한 번) | planImages, replanImages |
 | `image-prompt.ts` | 🖼 이미지 프롬프트 도우미 (무료 Gemini, 이미지는 만들지 않음) | hasHangul, toEnglishPrompt, editPrompt, recommendModels |
 | `image-refs.ts` | 🎨 이미지 레퍼런스 | ImageKit, Soul, MAX_REFS, saveRefImage, refFromUrl, loadRefs, publicBase, refUrl … |
+| `img-cache.ts` | 📦 이미지 디스크 캐시 (Supabase 데이터 전송량 줄이기, 2026-12-12) | CachedImage, readCachedImage, writeCachedImage |
 | `inbox.ts` | 📥 크롬 확장 프로그램으로 받은 내용 (ChatGPT·제미나이에서 '콘텐츠 오피스로 보내기') | InboxItem, cleanChatHtml, addInbox, listInbox, getInboxItem, markUsed, deleteInbox, recentPostsForExt |
 | `inline-images.ts` | 편집기에서 직접 올린·붙여넣은 사진(data:image/...;base64,…)을 따로 저장하고 본문에는 주소만 남김 | externalizeImages, bodyImageIds |
 | `instagram-design.ts` | 게시물 본문·캐러셀을 함께 읽음. 대표 이미지 메타데이터는 부분 수집으로 표시. | instagramPostUrl, referenceUrl, parseInstagramPost, importInstagramImages |

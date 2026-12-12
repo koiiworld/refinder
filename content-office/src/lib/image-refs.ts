@@ -2,7 +2,7 @@ import {commonRulesText} from "./blog-rule-types";
 import "server-only";
 import crypto from "node:crypto";
 import { q, q1, j } from "./db";
-import { getGeneratedImage } from "./image-gen";
+import { generatedImageExists, getGeneratedImage } from "./image-gen";
 import { checkImageUrl } from "./official-images";
 import { hfCreateReference, hfGetReference } from "./higgsfield";
 
@@ -34,7 +34,7 @@ export async function saveRefImage(data: Buffer, mime: string, label = "") {
 /** 이미 만든 이미지(이 앱 주소 또는 Higgsfield 등 외부 주소) → 레퍼런스로 */
 export async function refFromUrl(url: string) {
   const own = /\/api\/img\/(img_[0-9a-f]{24})/.exec(url);
-  if (own && (await getGeneratedImage(own[1]))) return own[1];
+  if (own && (await generatedImageExists(own[1]))) return own[1];
   const safe = await checkImageUrl(url);
   const res = await fetch(safe, { signal: AbortSignal.timeout(30_000), redirect: "follow" });
   if (!res.ok) throw new Error(`이미지를 받지 못했어요 (${res.status})`);

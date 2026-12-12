@@ -300,7 +300,7 @@ export async function runReelRender(reelId: string, quality: "720" | "1080" = "1
     for (const { id, w } of fontFaces(usedFonts)) { const p = await ensureFont(id, w); if (p) files[`font-${faceKey(id, w)}.ttf`] = p; }
     for (const u of imgs) {
       const imgId = /img_[0-9a-f]+/.exec(u)![0];
-      const row = await q1<{ mime: string; data: Buffer }>("SELECT mime, data FROM generated_images WHERE id=$1", [imgId]);
+      const row = await (await import("./image-gen")).getGeneratedImage(imgId);
       if (!row) continue;
       const ext = row.mime.includes("png") ? "png" : row.mime.includes("webp") ? "webp" : "jpg";
       const f = path.join(dir, `${imgId}.${ext}`);

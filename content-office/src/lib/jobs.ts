@@ -24,9 +24,15 @@ const postKeywords = (topic: string) => topic.split(/\s*,\s*/).map((k) => k.trim
 
 const CONCURRENCY = 2;
 const TICK_MS = 1500;
+// 📉 Supabase 데이터 전송량 줄이기 (2026-12-12): 일이 없을 때는 DB에 묻는 간격을 15초로
+// - 이 서버에서 새 작업을 넣으면 바로 확인(enqueue → tick(true))하므로 기다림 없음
+// - 다른 서버(맥 ↔ Render)가 넣은 작업이나 재시도 예약은 최대 15초 늦게 시작
+// - 작업이 있었으면 2분 동안은 예전처럼 1.5초마다 확인 (이어지는 단계가 빨리 시작되게)
+const IDLE_POLL_MS = 15_000;
+const BUSY_WINDOW_MS = 2 * 60 * 1000;
 
 const g = globalThis as unknown as {
-  __worker?: { started: boolean; running: number; timer?: NodeJS.Timeout };
+  __worker?: { started: boolean; running: number; timer?: NodeJS.Timeout; lastPoll?: number; lastWork?: number };
 };
 
 export async function enqueue(
@@ -39,7 +45,7 @@ export async function enqueue(
     [id, opts.projectId ?? null, opts.blogId ?? null, type, j(opts.payload ?? {}), opts.maxAttempts ?? 6, opts.runAfter ? opts.runAfter.toISOString() : null],
   );
   ensureWorker();
-  setTimeout(() => void tick(), 10);
+  setTimeout(() => void tick(true), 10);
   return id;
 }
 
@@ -129,10 +135,14 @@ async function renderStorage() {
   return hr.__renderStorage.storage;
 }
 
-async function tick() {
+async function tick(force = false) {
   const w = g.__worker!;
   void macHeartbeat();
   void renderStorageBeat();
+  const now = Date.now();
+  const idle = w.running === 0 && now - (w.lastWork ?? 0) > BUSY_WINDOW_MS;
+  if (!force && idle && now - (w.lastPoll ?? 0) < IDLE_POLL_MS) return;
+  w.lastPoll = now;
   // 이 서버가 처리할 수 있는 작업만 가져감 (버전이 다른 서버가 모르는 작업을 '완료'로 처리하는 일 방지)
   let known = Object.keys(HANDLERS);
   // 맥 전용 작업(받아쓰기·Remotion 내보내기)은 Render가 절대 가져가지 않음 → 맥이 켜지면 처리
@@ -159,8 +169,10 @@ async function tick() {
     }
     if (!job) return;
     w.running++;
+    w.lastWork = Date.now();
     void runJob(job).finally(() => {
       w.running--;
+      w.lastWork = Date.now();
     });
   }
 }
@@ -504,7 +516,7 @@ const HANDLERS: Record<string, (job: Job) => Promise<void>> = {
       known.add(own ?? src);
       let url: string | null = null;
       if (own) {
-        const g = await q1<{ mime: string; data: Buffer | Uint8Array }>("SELECT mime, data FROM generated_images WHERE id=$1", [own]);
+        const g = await (await import("./image-gen")).getGeneratedImage(own);
         if (g && g.data.length < 5 * 1024 * 1024) url = `data:${g.mime};base64,${Buffer.from(g.data).toString("base64")}`;
       } else if (/^https:\/\//.test(src)) url = src;
       if (!url) continue;
